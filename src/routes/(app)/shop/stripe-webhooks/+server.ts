@@ -2,22 +2,22 @@
 
 import type Stripe from 'stripe';
 import { error } from '@sveltejs/kit';
-import invariant from 'tiny-invariant';
 
 import { prisma } from '$lib/server/prisma';
 import { matchesStripeOrderPrice } from '$lib/server/shop-stripe-price';
-import { stripe } from '$lib/server/stripe';
+import { stripe, stripeWebhookSecret } from '$lib/server/stripe';
 import {
 	fulfillStripeCoinOrder,
 	updateStripeCoinOrderStatus,
 } from '$lib/server/stripe-coin-fulfillment';
 
-import { STRIPE_WEBHOOK_SECRET } from '$env/static/private';
-
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request }) => {
-	invariant(stripe, 'Stripe not enabled');
+	// Anyone can sign an event with an empty secret, so refuse all of them.
+	if (!stripe || !stripeWebhookSecret) {
+		throw error(503, { message: 'Stripe webhook is not configured' });
+	}
 	const signatureHeader = request.headers.get('stripe-signature');
 	if (!signatureHeader) {
 		throw error(400, { message: 'Missing signature header' });
@@ -28,7 +28,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		event = stripe.webhooks.constructEvent(
 			await request.text(),
 			signatureHeader,
-			STRIPE_WEBHOOK_SECRET,
+			stripeWebhookSecret,
 		) as Stripe.DiscriminatedEvent;
 	} catch {
 		throw error(400, { message: 'Invalid Stripe webhook' });

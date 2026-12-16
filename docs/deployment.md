@@ -18,6 +18,13 @@ enabled payment integration. Public/static environment values can be compiled
 into the application, so changing them requires another build.
 Keep private values outside version control.
 
+To sell coins through Stripe, replace the example `SECRET_STRIPE_KEY` and
+`PUBLIC_STRIPE_KEY`, create a webhook endpoint in Stripe for
+`/shop/stripe-webhooks` and copy its signing secret to `STRIPE_WEBHOOK_SECRET`.
+Payment methods stay disabled with the example secret key. Without the signing
+secret the endpoint answers every event with HTTP 503, because it cannot tell a
+Stripe event from a forged one, and paid orders are not credited.
+
 Use the [separate database credential mode](database.md#separate-site-and-migration-credentials)
 to give the running site its own limited MySQL account. Supply the migration
 credential only during the migration step. In legacy mode, the runtime must
