@@ -56,6 +56,12 @@ including HTTPS; `PUBLIC_BASE_URL` should point to the same site. See the
 [SvelteKit Node adapter documentation](https://svelte.dev/docs/kit/adapter-node)
 for runtime settings and proxy behavior.
 
+Cookies, including the login session, are marked `Secure` when the request uses
+HTTPS. Without `ORIGIN` the Node adapter assumes HTTPS, so to test a build over
+plain HTTP on a local network set the exact address, for example
+`ORIGIN=http://192.168.0.10:3000`. Plain HTTP sends the session cookie
+unencrypted; use HTTPS for a public site.
+
 Use a service manager for persistent operation, with the application folder as
 its working directory and read access to the configured files. Run as a dedicated
 service user. Capture stdout/stderr through that manager; the application does
