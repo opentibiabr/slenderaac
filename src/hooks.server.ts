@@ -4,6 +4,7 @@ import { locale } from 'svelte-i18n';
 
 import { AccountType, isAccountType } from '$lib/accounts';
 import { themeSwitcherEnabled } from '$lib/server/config';
+import { matchCookiesToProtocol } from '$lib/server/cookies';
 import { checkDatabaseConfiguration } from '$lib/server/database-config';
 import { diagnosticsEnabled, diagnosticStep } from '$lib/server/diagnostics';
 import { errorCode, log, startLogOperation } from '$lib/server/logging';
@@ -97,6 +98,7 @@ export const handle = (async ({ event, resolve }) => {
 	}
 
 	const { cookies, url } = event;
+	matchCookiesToProtocol(cookies, url);
 	const sid =
 		event.route.id === '/api/login'
 			? undefined
