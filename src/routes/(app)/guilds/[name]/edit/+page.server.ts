@@ -1,9 +1,12 @@
 import { type Actions, fail } from '@sveltejs/kit';
 import { setFlash } from 'sveltekit-flash-message/server';
-import invariant from 'tiny-invariant';
 
 import { GUILD_LEADER_LEVEL, GUILD_RANK_LEVELS } from '$lib/guilds';
-import { ensureGuildWithPermission, leadersToKeep } from '$lib/server/guilds';
+import {
+	ensureGuildWithPermission,
+	leadersToKeep,
+	withGuildLock,
+} from '$lib/server/guilds';
 import { prisma } from '$lib/server/prisma';
 import {
 	guildNickValidator,
@@ -18,14 +21,16 @@ import { $_ } from '$lib/utils';
 
 import type { PageServerLoad } from './$types';
 
-const demotionRefused = () =>
-	fail(403, {
+const refused = (status: number, message: string) =>
+	fail(status, {
 		invalid: true,
-		errors: { global: [$_('guilds-leader-demotion')] } as Record<
-			string,
-			string[]
-		>,
+		errors: { global: [message] } as Record<string, string[]>,
 	});
+const demotionRefused = () => refused(403, $_('guilds-leader-demotion'));
+
+// Prisma cuts the decimals of a number, so 3.4 would pass the checks as another
+// id and still change the row 3.
+const isId = (id: number) => Number.isSafeInteger(id) && id > 0;
 
 export const load = (async ({ parent, locals, params }) => {
 	await ensureGuildWithPermission({
@@ -101,50 +106,57 @@ export const actions = {
 			return fail(400, { invalid: true, errors });
 		}
 
-		const guildRanks = await prisma.guildRanks.findMany({
-			where: { guild_id: guild.id },
-			select: { id: true, level: true },
+		if (!Object.keys(memberData).every((id) => isId(Number(id)))) {
+			return refused(400, $_('validations.number'));
+		}
+
+		const refusal = await withGuildLock(guild.id, async (tx) => {
+			const guildRanks = await tx.guildRanks.findMany({
+				where: { guild_id: guild.id },
+				select: { id: true, level: true },
+			});
+			if (
+				Object.values(memberData).some(
+					({ rank }) =>
+						rank !== undefined && !guildRanks.some(({ id }) => id === rank),
+				)
+			) {
+				return fail(400, {
+					invalid: true,
+					errors: { global: [$_('guilds-ranks-not-found')] } as Record<
+						string,
+						string[]
+					>,
+				});
+			}
+
+			const leaders = await leadersToKeep(tx, guild.id, locals);
+			if (
+				leaders.some(({ player_id }) => {
+					const rank = guildRanks.find(
+						({ id }) => id === memberData[player_id]?.rank,
+					);
+					return rank && rank.level < GUILD_LEADER_LEVEL;
+				})
+			) {
+				return demotionRefused();
+			}
+
+			for (const memberId of Object.keys(memberData)) {
+				const member = memberData[Number(memberId)];
+				await tx.guildMembership.updateMany({
+					where: {
+						guild_id: guild.id,
+						player_id: Number(memberId),
+					},
+					data: {
+						nick: member.nick,
+						rank_id: member.rank,
+					},
+				});
+			}
 		});
-		if (
-			Object.values(memberData).some(
-				({ rank }) =>
-					rank !== undefined && !guildRanks.some(({ id }) => id === rank),
-			)
-		) {
-			return fail(400, {
-				invalid: true,
-				errors: { global: [$_('guilds-ranks-not-found')] } as Record<
-					string,
-					string[]
-				>,
-			});
-		}
-
-		const leaders = await leadersToKeep(guild.id, locals);
-		if (
-			leaders.some(({ player_id }) => {
-				const rank = guildRanks.find(
-					({ id }) => id === memberData[player_id]?.rank,
-				);
-				return rank && rank.level < GUILD_LEADER_LEVEL;
-			})
-		) {
-			return demotionRefused();
-		}
-
-		for (const memberId of Object.keys(memberData)) {
-			const member = memberData[Number(memberId)];
-			await prisma.guildMembership.updateMany({
-				where: {
-					guild_id: guild.id,
-					player_id: Number(memberId),
-				},
-				data: {
-					nick: member.nick,
-					rank_id: member.rank,
-				},
-			});
-		}
+		if (refusal) return refusal;
 
 		setFlash({ type: 'success', message: $_('guilds.members-saved') }, event);
 	},
@@ -185,6 +197,7 @@ export const actions = {
 		}
 
 		if (
+			!Object.keys(rankData).every((id) => isId(Number(id))) ||
 			Object.values(rankData).some(
 				({ level }) =>
 					level !== undefined && !GUILD_RANK_LEVELS.includes(level),
@@ -199,23 +212,26 @@ export const actions = {
 			});
 		}
 
-		const leaders = await leadersToKeep(guild.id, locals);
-		if (
-			leaders.some(
-				({ rank_id }) => rankData[rank_id]?.level < GUILD_LEADER_LEVEL,
-			)
-		) {
-			return demotionRefused();
-		}
+		const refusal = await withGuildLock(guild.id, async (tx) => {
+			const leaders = await leadersToKeep(tx, guild.id, locals);
+			if (
+				leaders.some(
+					({ rank_id }) => rankData[rank_id]?.level < GUILD_LEADER_LEVEL,
+				)
+			) {
+				return demotionRefused();
+			}
 
-		for (const rankId of Object.keys(rankData)) {
-			// only the fields of the form: never the id or the guild of the rank
-			const { name, level, order } = rankData[Number(rankId)];
-			await prisma.guildRanks.updateMany({
-				where: { id: Number(rankId), guild_id: guild.id },
-				data: { name, level, order },
-			});
-		}
+			for (const rankId of Object.keys(rankData)) {
+				// only the fields of the form: never the id or the guild of the rank
+				const { name, level, order } = rankData[Number(rankId)];
+				await tx.guildRanks.updateMany({
+					where: { id: Number(rankId), guild_id: guild.id },
+					data: { name, level, order },
+				});
+			}
+		});
+		if (refusal) return refusal;
 
 		setFlash({ type: 'success', message: $_('guilds.ranks-saved') }, event);
 	},
@@ -249,71 +265,70 @@ export const actions = {
 		});
 
 		const rankId = Number(url.searchParams.get('rankId'));
-		invariant(!Number.isNaN(rankId), 'Invalid rank ID');
+		if (!isId(rankId)) {
+			return refused(404, $_('guilds-ranks-not-found'));
+		}
 
-		const rank = await prisma.guildRanks.findFirst({
-			where: { id: rankId, guild_id: guild.id },
-		});
-		if (!rank) {
-			return fail(404, {
-				errors: { global: [$_('guilds-ranks-not-found')] } as Record<
-					string,
-					string[]
-				>,
+		return withGuildLock(guild.id, async (tx) => {
+			const rank = await tx.guildRanks.findFirst({
+				where: { id: rankId, guild_id: guild.id },
 			});
-		}
-		if (
-			(await prisma.guildMembership.count({ where: { rank_id: rank.id } })) ===
-			0
-		) {
-			await prisma.guildRanks.delete({ where: { id: rank.id } });
-			return {};
-		}
-
-		const ranks = await prisma.guildRanks.findMany({
-			where: {
-				guild_id: guild.id,
-			},
-			orderBy: [{ level: 'desc' }, { order: 'asc' }],
-		});
-		if (ranks.length <= 1) {
-			return fail(400, {
-				errors: { global: [$_('guilds-ranks-delete-last')] } as Record<
-					string,
-					string[]
-				>,
-			});
-		}
-
-		const nextRank = ranks.find(
-			(r) => r.id !== rankId && r.level <= rank.level,
-		);
-		if (!nextRank) {
-			return fail(400, {
-				errors: { global: [$_('guilds-ranks-delete-promotion')] } as Record<
-					string,
-					string[]
-				>,
-			});
-		}
-
-		if (nextRank.level < GUILD_LEADER_LEVEL) {
-			const leaders = await leadersToKeep(guild.id, locals);
-			if (leaders.some(({ rank_id }) => rank_id === rank.id)) {
-				return demotionRefused();
+			if (!rank) {
+				return fail(404, {
+					errors: { global: [$_('guilds-ranks-not-found')] } as Record<
+						string,
+						string[]
+					>,
+				});
 			}
-		}
+			if (
+				(await tx.guildMembership.count({ where: { rank_id: rank.id } })) === 0
+			) {
+				await tx.guildRanks.delete({ where: { id: rank.id } });
+				return {};
+			}
 
-		await prisma.$transaction([
-			prisma.guildMembership.updateMany({
+			const ranks = await tx.guildRanks.findMany({
+				where: {
+					guild_id: guild.id,
+				},
+				orderBy: [{ level: 'desc' }, { order: 'asc' }],
+			});
+			if (ranks.length <= 1) {
+				return fail(400, {
+					errors: { global: [$_('guilds-ranks-delete-last')] } as Record<
+						string,
+						string[]
+					>,
+				});
+			}
+
+			const nextRank = ranks.find(
+				(r) => r.id !== rank.id && r.level <= rank.level,
+			);
+			if (!nextRank) {
+				return fail(400, {
+					errors: { global: [$_('guilds-ranks-delete-promotion')] } as Record<
+						string,
+						string[]
+					>,
+				});
+			}
+
+			if (nextRank.level < GUILD_LEADER_LEVEL) {
+				const leaders = await leadersToKeep(tx, guild.id, locals);
+				if (leaders.some(({ rank_id }) => rank_id === rank.id)) {
+					return demotionRefused();
+				}
+			}
+
+			await tx.guildMembership.updateMany({
 				where: { rank_id: rank.id },
 				data: { rank_id: nextRank.id },
-			}),
-			prisma.guildRanks.delete({
-				where: { id: rank.id },
-			}),
-		]);
+			});
+			await tx.guildRanks.delete({ where: { id: rank.id } });
 
-		return { errors: {} as Record<string, string[]> };
+			return { errors: {} as Record<string, string[]> };
+		});
 	},
 } satisfies Actions;

@@ -120,6 +120,7 @@ function setup({ invitations = [] as number[] } = {}) {
 				return Promise.resolve(player ?? null);
 			},
 		},
+		$queryRaw: () => Promise.resolve([]),
 		$transaction: (run: unknown) =>
 			typeof run === 'function'
 				? (run as (tx: unknown) => Promise<unknown>)(prisma)
@@ -265,6 +266,21 @@ void test('only the owner demotes a leader', async () => {
 		if (!allowed) {
 			assert.equal(result.status, 403, label);
 		}
+	}
+});
+
+void test('an id that is not a whole number changes nothing', async () => {
+	const cases: [string, Record<string, string>][] = [
+		['saveMembers', { 'members.214e-1.rank': '1' }],
+		['saveMembers', { 'members.-21.rank': '1' }],
+		['saveRanks', { 'ranks.34e-1.level': '1' }],
+		['deleteRank', { rankId: '3.4' }],
+	];
+	for (const [name, fields] of cases) {
+		const { writes, submit } = setup();
+		const result = await submit('edit', name, LEADER_ACCOUNT, fields);
+		assert.equal(writes.length, 0, JSON.stringify(fields));
+		assert.equal(result.status, name === 'deleteRank' ? 404 : 400);
 	}
 });
 

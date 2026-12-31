@@ -1,4 +1,4 @@
-import type { Guilds } from '@prisma/client';
+import type { Guilds, Prisma } from '@prisma/client';
 import { redirect } from '@sveltejs/kit';
 import invariant from 'tiny-invariant';
 
@@ -171,13 +171,33 @@ export async function ensureGuildMemberRemoval({
 	return { guildId: guild.id, playerId: target.player_id };
 }
 
+// Runs the changes of members and ranks of a guild one after the other, so what
+// one of them checks is still true when it writes.
+export async function withGuildLock<T>(
+	guildId: number,
+	run: (tx: Prisma.TransactionClient) => Promise<T>,
+) {
+	return prisma.$transaction(
+		async (tx) => {
+			await tx.$queryRaw`SELECT id FROM guilds WHERE id = ${guildId} FOR UPDATE`;
+			return run(tx);
+		},
+		// a big guild saves hundreds of members, one by one
+		{ timeout: 30_000 },
+	);
+}
+
 // Only the owner may take the leader level from the character of another
 // account. These are the ones this account must leave as leaders.
-export async function leadersToKeep(guildId: number, locals: App.Locals) {
+export async function leadersToKeep(
+	tx: Prisma.TransactionClient,
+	guildId: number,
+	locals: App.Locals,
+) {
 	requireLogin(locals);
 	const { accountId } = locals.session;
 
-	return prisma.guildMembership.findMany({
+	return tx.guildMembership.findMany({
 		where: {
 			guild: { id: guildId, owner: { account_id: { not: accountId } } },
 			rank: { level: { gte: GUILD_LEADER_LEVEL } },
