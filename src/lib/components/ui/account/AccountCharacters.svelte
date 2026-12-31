@@ -18,6 +18,9 @@
 	export let characters: AccountCharacter[];
 	const theme = getThemeContext();
 	$: classic = $theme.profile.presentation.pageSurface === 'ornate';
+	// Two can remain when a world did not answer to a change: choosing one repairs it.
+	$: severalMain =
+		characters.filter(({ isMain, deletion }) => isMain && !deletion).length > 1;
 	let selectedCharacterId: number | undefined;
 	$: if (
 		!characters.some((character) => character.id === selectedCharacterId)
@@ -110,7 +113,7 @@
 									class="account-characters__links"
 									hidden={selectedCharacterId !== character.id}>
 									{#if !character.deletion}
-										{#if !character.isMain}
+										{#if !character.isMain || severalMain}
 											<form
 												class="flex"
 												action={`/account/characters/set-main`}

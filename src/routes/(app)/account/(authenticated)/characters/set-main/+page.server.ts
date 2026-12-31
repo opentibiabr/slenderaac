@@ -22,34 +22,33 @@ export const actions = {
 		invariant(typeof characterName === 'string', 'Name must be a string');
 
 		const accountId = locals.session.accountId;
-		const found = await findInWorlds((database) =>
-			database.players.findFirst({
-				where: { name: characterName, account_id: accountId },
-			}),
-		);
-		if (!found) {
-			return fail(400, {
-				errors: {
-					characterName: ['Character does not exist'],
-				} as Record<string, string[]>,
-			});
-		}
-
-		const { value: existingPlayer, world } = found;
-		const worlds = await gameWorlds();
-		await withAccountLock(accountId, () =>
-			setMainCharacter(
+		const saved = await withAccountLock(accountId, async () => {
+			const found = await findInWorlds((database) =>
+				database.players.findFirst({
+					where: { name: characterName, account_id: accountId, deletion: 0 },
+				}),
+			);
+			if (!found) return false;
+			await setMainCharacter(
 				accountId,
-				existingPlayer.id,
-				world,
-				worlds,
+				found.value.id,
+				found.world,
+				await gameWorlds(),
 				(other, cause) =>
 					log(
 						'error',
 						'worlds',
 						`Could not clear the main character in world ${other.id} code=${errorCode(cause)}`,
 					),
-			),
-		);
+			);
+			return true;
+		});
+		if (!saved) {
+			return fail(400, {
+				errors: {
+					characterName: ['Character does not exist'],
+				} as Record<string, string[]>,
+			});
+		}
 	},
 } satisfies Actions;

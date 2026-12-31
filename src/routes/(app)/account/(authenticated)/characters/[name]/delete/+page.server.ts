@@ -7,7 +7,7 @@ import { errorCode, log } from '$lib/server/logging';
 import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
 import { comparePassword } from '$lib/server/utils';
-import { findInWorlds } from '$lib/server/worlds';
+import { findInWorlds, withAccountLock } from '$lib/server/worlds';
 
 import type { Actions, PageServerLoad } from './$types';
 
@@ -32,14 +32,9 @@ export const actions = {
 		invariant(characterName, 'Missing required fields');
 
 		const accountId = locals.session.accountId;
-		const found = await findInWorlds((database) =>
-			database.players.findFirst({
-				where: { name: characterName, account_id: accountId },
-			}),
-		);
-
 		const undelete = url.searchParams.get('cancel');
 		if (undelete === 'true') {
+			const found = await findCharacter(accountId, characterName);
 			await found?.world.database.players.update({
 				where: { id: found.value.id },
 				data: { deletion: 0 },
@@ -70,68 +65,16 @@ export const actions = {
 			});
 		}
 
-		if (!found) {
+		// With the change of the main character, so both choose from the same state.
+		const scheduled = await withAccountLock(accountId, () =>
+			scheduleDeletion(accountId, characterName),
+		);
+		if (!scheduled) {
 			return fail(400, {
 				errors: {
 					characterName: ['Character does not exist'],
 				} as Record<string, string[]>,
 			});
-		}
-
-		const { value: existingPlayer, world } = found;
-		// calculnate deletion date (30 days from now)
-		const deletionDate = new Date();
-		deletionDate.setDate(deletionDate.getDate() + 30);
-		// onvert to timestamp (seconds)
-		const deletionTimestamp = Math.floor(deletionDate.getTime() / 1000);
-		let nextMain: Prisma.PrismaPromise<unknown> | undefined;
-		const ops: Prisma.PrismaPromise<unknown>[] = [
-			world.database.players.update({
-				where: { id: existingPlayer.id },
-				data: { deletion: deletionTimestamp, is_main: false },
-			}),
-		];
-
-		if (existingPlayer.is_main) {
-			const other = await findInWorlds((database) =>
-				database.players.findFirst({
-					where: {
-						account_id: accountId,
-						id: { not: existingPlayer.id },
-						is_main: false,
-						deletion: 0,
-					},
-				}),
-			).catch((cause: unknown) => {
-				log(
-					'error',
-					'worlds',
-					`Could not look for the next main character code=${errorCode(cause)}`,
-				);
-				return null;
-			});
-			if (other) {
-				ops.push(
-					other.world.database.players.update({
-						where: { id: other.value.id },
-						data: { is_main: true },
-					}),
-				);
-				if (other.world.id !== world.id) nextMain = ops.pop();
-			}
-		}
-
-		await world.database.$transaction(ops);
-		// A transaction covers one world only.
-		try {
-			await nextMain;
-		} catch (cause) {
-			// The character is already scheduled. The player can choose another main one.
-			log(
-				'error',
-				'worlds',
-				`Could not set the next main character code=${errorCode(cause)}`,
-			);
 		}
 
 		throw redirect(
@@ -144,3 +87,81 @@ export const actions = {
 		);
 	},
 } satisfies Actions;
+
+function findCharacter(accountId: number, name: string) {
+	return findInWorlds((database) =>
+		database.players.findFirst({ where: { name, account_id: accountId } }),
+	);
+}
+
+/** The character that becomes the main one, unless the account still has one. */
+async function findNextMain(accountId: number, deletedId: number) {
+	const find = (isMain: boolean) =>
+		findInWorlds((database) =>
+			database.players.findFirst({
+				where: {
+					account_id: accountId,
+					id: { not: deletedId },
+					is_main: isMain,
+					deletion: 0,
+				},
+			}),
+		);
+	try {
+		return (await find(true)) ? null : await find(false);
+	} catch (cause) {
+		log(
+			'error',
+			'worlds',
+			`Could not look for the next main character code=${errorCode(cause)}`,
+		);
+		return null;
+	}
+}
+
+async function scheduleDeletion(
+	accountId: number,
+	name: string,
+): Promise<boolean> {
+	const found = await findCharacter(accountId, name);
+	if (!found) return false;
+	const { value: character, world } = found;
+
+	const deletionDate = new Date();
+	deletionDate.setDate(deletionDate.getDate() + 30);
+	const ops: Prisma.PrismaPromise<unknown>[] = [
+		world.database.players.update({
+			where: { id: character.id },
+			data: {
+				deletion: Math.floor(deletionDate.getTime() / 1000),
+				is_main: false,
+			},
+		}),
+	];
+
+	const next = character.is_main
+		? await findNextMain(accountId, character.id)
+		: null;
+	const nextMain = next?.world.database.players.update({
+		where: { id: next.value.id },
+		data: { is_main: true },
+	});
+	const sameWorld = next?.world.id === world.id;
+	if (nextMain && sameWorld) ops.push(nextMain);
+	await world.database.$transaction(ops);
+
+	// A transaction covers one world only.
+	if (nextMain && !sameWorld) {
+		try {
+			await nextMain;
+		} catch (cause) {
+			// The character is already scheduled. The player can choose another main one.
+			log(
+				'error',
+				'worlds',
+				`Could not set the next main character code=${errorCode(cause)}`,
+			);
+		}
+	}
+	return true;
+}
