@@ -24,6 +24,12 @@ const members = [
 	{ id: 40, name: 'Forged', account_id: FORGED_ACCOUNT, level: 4 },
 ];
 
+// the level of each rank is its id
+const ranks = [{ id: 1 }, { id: 2 }, { id: 3 }].map(({ id }) => ({
+	id,
+	level: id,
+}));
+
 function setup({ invitations = [] as number[] } = {}) {
 	const writes: [string, unknown][] = [];
 	const record = (name: string) => (query: unknown) => {
@@ -47,7 +53,10 @@ function setup({ invitations = [] as number[] } = {}) {
 			update: record('guild.update'),
 		},
 		guildRanks: {
-			findMany: () => Promise.resolve([{ id: 1 }, { id: 2 }]),
+			findMany: () => Promise.resolve([...ranks].reverse()),
+			findFirst: ({ where }: { where: { id: number } }) =>
+				Promise.resolve(ranks.find(({ id }) => id === where.id) ?? null),
+			delete: record('rank.delete'),
 			updateMany: record('rank.update'),
 		},
 		guildMembership: {
@@ -55,6 +64,32 @@ function setup({ invitations = [] as number[] } = {}) {
 				const member = members.find((m) => m.name === where.player.name);
 				return Promise.resolve(member ? { player_id: member.id } : null);
 			},
+			findMany: ({
+				where,
+			}: {
+				where: {
+					guild: { owner: { account_id: { not: number } } };
+					rank: { level: { gte: number } };
+					player: { account_id: { not: number } };
+				};
+			}) =>
+				Promise.resolve(
+					members
+						.filter(
+							(member) =>
+								where.guild.owner.account_id.not !== OWNER_ACCOUNT &&
+								member.level >= where.rank.level.gte &&
+								member.account_id !== where.player.account_id.not,
+						)
+						.map(({ id, level }) => ({
+							player_id: id,
+							rank_id: Math.min(level, 3),
+						})),
+				),
+			count: ({ where }: { where: { rank_id: number } }) =>
+				Promise.resolve(
+					members.filter(({ level }) => level === where.rank_id).length,
+				),
 			create: record('membership.create'),
 			updateMany: record('membership.update'),
 			deleteMany: record('membership.delete'),
@@ -147,6 +182,7 @@ function setup({ invitations = [] as number[] } = {}) {
 				locals: { session: { accountId } },
 				params: { name: 'Guild' },
 				request: new Request('http://localhost', { method: 'POST', body }),
+				url: new URL(`http://localhost/?${new URLSearchParams(fields)}`),
 			});
 		} catch (error) {
 			return error as { status?: number };
@@ -194,6 +230,42 @@ void test('a member cannot get a rank of another guild', async () => {
 		writes.map(([name]) => name),
 		['membership.update'],
 	);
+});
+
+void test('only the owner demotes a leader', async () => {
+	const cases: [number, string, Record<string, string>, boolean][] = [
+		[LEADER_ACCOUNT, 'saveMembers', { 'members.21.rank': '1' }, false],
+		[LEADER_ACCOUNT, 'saveMembers', { 'members.10.rank': '1' }, false],
+		[LEADER_ACCOUNT, 'saveRanks', { 'ranks.3.level': '2' }, false],
+		[LEADER_ACCOUNT, 'deleteRank', { rankId: '3' }, false],
+		[OWNER_ACCOUNT, 'saveMembers', { 'members.21.rank': '1' }, true],
+		[OWNER_ACCOUNT, 'saveRanks', { 'ranks.3.level': '2' }, true],
+		[OWNER_ACCOUNT, 'deleteRank', { rankId: '3' }, true],
+		// the form sends every member and rank, also the ones that stay equal
+		[
+			LEADER_ACCOUNT,
+			'saveMembers',
+			{ 'members.21.rank': '3', 'members.30.rank': '2' },
+			true,
+		],
+		[
+			LEADER_ACCOUNT,
+			'saveRanks',
+			{ 'ranks.3.level': '3', 'ranks.2.level': '1' },
+			true,
+		],
+		// a leader may step down
+		[LEADER_ACCOUNT, 'saveMembers', { 'members.20.rank': '1' }, true],
+	];
+	for (const [account, name, fields, allowed] of cases) {
+		const { writes, submit } = setup();
+		const result = await submit('edit', name, account, fields);
+		const label = `${account} ${name} ${JSON.stringify(fields)}`;
+		assert.equal(writes.length > 0, allowed, label);
+		if (!allowed) {
+			assert.equal(result.status, 403, label);
+		}
+	}
 });
 
 void test('no rank level gives the rights of the owner', async () => {

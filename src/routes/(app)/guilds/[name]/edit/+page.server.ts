@@ -2,8 +2,8 @@ import { type Actions, fail } from '@sveltejs/kit';
 import { setFlash } from 'sveltekit-flash-message/server';
 import invariant from 'tiny-invariant';
 
-import { GUILD_RANK_LEVELS } from '$lib/guilds';
-import { ensureGuildWithPermission } from '$lib/server/guilds';
+import { GUILD_LEADER_LEVEL, GUILD_RANK_LEVELS } from '$lib/guilds';
+import { ensureGuildWithPermission, leadersToKeep } from '$lib/server/guilds';
 import { prisma } from '$lib/server/prisma';
 import {
 	guildNickValidator,
@@ -17,6 +17,15 @@ import {
 import { $_ } from '$lib/utils';
 
 import type { PageServerLoad } from './$types';
+
+const demotionRefused = () =>
+	fail(403, {
+		invalid: true,
+		errors: { global: [$_('guilds-leader-demotion')] } as Record<
+			string,
+			string[]
+		>,
+	});
 
 export const load = (async ({ parent, locals, params }) => {
 	await ensureGuildWithPermission({
@@ -94,7 +103,7 @@ export const actions = {
 
 		const guildRanks = await prisma.guildRanks.findMany({
 			where: { guild_id: guild.id },
-			select: { id: true },
+			select: { id: true, level: true },
 		});
 		if (
 			Object.values(memberData).some(
@@ -109,6 +118,18 @@ export const actions = {
 					string[]
 				>,
 			});
+		}
+
+		const leaders = await leadersToKeep(guild.id, locals);
+		if (
+			leaders.some(({ player_id }) => {
+				const rank = guildRanks.find(
+					({ id }) => id === memberData[player_id]?.rank,
+				);
+				return rank && rank.level < GUILD_LEADER_LEVEL;
+			})
+		) {
+			return demotionRefused();
 		}
 
 		for (const memberId of Object.keys(memberData)) {
@@ -176,6 +197,15 @@ export const actions = {
 					string[]
 				>,
 			});
+		}
+
+		const leaders = await leadersToKeep(guild.id, locals);
+		if (
+			leaders.some(
+				({ rank_id }) => rankData[rank_id]?.level < GUILD_LEADER_LEVEL,
+			)
+		) {
+			return demotionRefused();
 		}
 
 		for (const rankId of Object.keys(rankData)) {
@@ -265,6 +295,13 @@ export const actions = {
 					string[]
 				>,
 			});
+		}
+
+		if (nextRank.level < GUILD_LEADER_LEVEL) {
+			const leaders = await leadersToKeep(guild.id, locals);
+			if (leaders.some(({ rank_id }) => rank_id === rank.id)) {
+				return demotionRefused();
+			}
 		}
 
 		await prisma.$transaction([

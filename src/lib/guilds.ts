@@ -7,6 +7,7 @@ export type GuildMembership = {
 // Levels a rank may have, as offered by the rank form. Owner rights (level 4)
 // come from owning the guild, never from a rank.
 export const GUILD_RANK_LEVELS = [1, 2, 3];
+export const GUILD_LEADER_LEVEL = 3;
 export const GUILD_OWNER_LEVEL = 4;
 
 // An account may always take out its own characters. Removing another account's
@@ -27,6 +28,6 @@ export function canRemoveGuildMember({
 	if (ownCharacter) return true;
 	return (
 		actorLevel >= GUILD_OWNER_LEVEL ||
-		(actorLevel >= 3 && actorLevel > targetLevel)
+		(actorLevel >= GUILD_LEADER_LEVEL && actorLevel > targetLevel)
 	);
 }

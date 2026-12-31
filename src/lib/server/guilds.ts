@@ -2,7 +2,11 @@ import type { Guilds } from '@prisma/client';
 import { redirect } from '@sveltejs/kit';
 import invariant from 'tiny-invariant';
 
-import { canRemoveGuildMember, GUILD_OWNER_LEVEL } from '$lib/guilds';
+import {
+	canRemoveGuildMember,
+	GUILD_LEADER_LEVEL,
+	GUILD_OWNER_LEVEL,
+} from '$lib/guilds';
 import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
 
@@ -165,6 +169,22 @@ export async function ensureGuildMemberRemoval({
 	}
 
 	return { guildId: guild.id, playerId: target.player_id };
+}
+
+// Only the owner may take the leader level from the character of another
+// account. These are the ones this account must leave as leaders.
+export async function leadersToKeep(guildId: number, locals: App.Locals) {
+	requireLogin(locals);
+	const { accountId } = locals.session;
+
+	return prisma.guildMembership.findMany({
+		where: {
+			guild: { id: guildId, owner: { account_id: { not: accountId } } },
+			rank: { level: { gte: GUILD_LEADER_LEVEL } },
+			player: { account_id: { not: accountId } },
+		},
+		select: { player_id: true, rank_id: true },
+	});
 }
 
 export async function guildLowestRankId(guildId: number) {
