@@ -1,8 +1,10 @@
 import { fail, redirect } from '@sveltejs/kit';
 import invariant from 'tiny-invariant';
 
+import { errorCode, log } from '$lib/server/logging';
+import { setMainCharacter } from '$lib/server/main-character';
 import { requireLogin } from '$lib/server/session';
-import { findInWorlds, gameWorlds } from '$lib/server/worlds';
+import { findInWorlds, gameWorlds, withAccountLock } from '$lib/server/worlds';
 
 import type { Actions, PageServerLoad } from './$types';
 
@@ -34,26 +36,20 @@ export const actions = {
 		}
 
 		const { value: existingPlayer, world } = found;
-		// Before the change, so a world that does not answer never leaves two main characters.
-		for (const other of await gameWorlds()) {
-			if (other.id !== world.id)
-				await other.database.players.updateMany({
-					where: { account_id: accountId, is_main: true },
-					data: { is_main: false },
-				});
-		}
-		await world.database.$transaction([
-			world.database.players.updateMany({
-				where: {
-					account_id: accountId,
-					id: { not: existingPlayer.id },
-				},
-				data: { is_main: false },
-			}),
-			world.database.players.update({
-				where: { id: existingPlayer.id },
-				data: { is_main: true },
-			}),
-		]);
+		const worlds = await gameWorlds();
+		await withAccountLock(accountId, () =>
+			setMainCharacter(
+				accountId,
+				existingPlayer.id,
+				world,
+				worlds,
+				(other, cause) =>
+					log(
+						'error',
+						'worlds',
+						`Could not clear the main character in world ${other.id} code=${errorCode(cause)}`,
+					),
+			),
+		);
 	},
 } satisfies Actions;

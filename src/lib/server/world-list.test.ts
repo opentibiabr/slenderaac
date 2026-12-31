@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { loadWorlds, parseWorlds } from './world-list';
+import { assertMainName, loadWorlds, parseWorlds } from './world-list';
 
 const main = { name: 'Main', database: 'canary' };
 const second = {
@@ -56,4 +56,10 @@ void test('a file that would mix or hide worlds is refused', () => {
 	];
 	for (const [source, reason] of refused)
 		assert.throws(() => parseWorlds(source, main), reason);
+});
+
+void test('the name of the main world is also checked once it is known', () => {
+	const worlds = parseWorlds([second], { database: 'canary' });
+	assert.throws(() => assertMainName('second', worlds), /name is already used/);
+	assertMainName('Main', worlds);
 });

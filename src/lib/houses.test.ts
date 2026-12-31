@@ -55,7 +55,7 @@ void test('house XML keeps map and client identities separate and ignores commen
 	);
 });
 
-void test('town, occupancy and house type filters intersect and omit unclassified map entries', () => {
+void test('town, occupancy and house type filters intersect and list entries without definition as houses', () => {
 	const entries = [
 		house,
 		{ ...house, id: 2, rented: true, owner: 'Owner' },
@@ -66,7 +66,11 @@ void test('town, occupancy and house type filters intersect and omit unclassifie
 	const filters = houseFilters(new URLSearchParams('town=Town'), ['Town']);
 	assert.deepEqual(
 		selectHouses(entries, filters).map((h) => h.id),
-		[1, 2],
+		[1, 2, 5],
+	);
+	assert.equal(
+		houseFilters(new URLSearchParams('town=Gone'), ['Town']).town,
+		'Town',
 	);
 	assert.deepEqual(
 		selectHouses(entries, { ...filters, state: 'rented' }).map((h) => h.id),

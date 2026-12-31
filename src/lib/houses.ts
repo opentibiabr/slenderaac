@@ -78,8 +78,13 @@ export function houseFilters(query: URLSearchParams, towns: string[]) {
 	const order = query.get('order') || 'name';
 	const state = query.get('state') || '';
 	const type = query.get('type') || 'houses';
+	const town = query.get('town');
 	return {
-		town: query.get('town') ?? towns[0] ?? '',
+		// A town of the world chosen before may not exist in this one.
+		town:
+			town !== null && (!towns.length || towns.includes(town))
+				? town
+				: (towns[0] ?? ''),
 		state: ['auctioned', 'rented'].includes(state) ? state : '',
 		type: type === 'guildhalls' ? 'guildhalls' : 'houses',
 		order: Object.hasOwn(houseOrders, order)
@@ -97,7 +102,8 @@ export function selectHouses(
 			(house) =>
 				house.town === filters.town &&
 				(!filters.state || house.rented === (filters.state === 'rented')) &&
-				house.definition?.guildhall === (filters.type === 'guildhalls'),
+				(house.definition?.guildhall ?? false) ===
+					(filters.type === 'guildhalls'),
 		)
 		.sort((a, b) => {
 			if (filters.order === 'end') {

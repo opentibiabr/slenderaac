@@ -26,6 +26,22 @@ const fields = new Set([
 	'worldType',
 ]);
 
+const sameName = (left: string, right?: string) =>
+	left.toLowerCase() === right?.trim().toLowerCase();
+
+/**
+ * The main world can take its name from the imported server data, which the
+ * file cannot be checked against when it is read.
+ */
+export function assertMainName(
+	name: string,
+	worlds: { id: number; name: string }[],
+): void {
+	const world = worlds.find((world) => sameName(world.name, name));
+	if (world)
+		throw new Error(`WORLDS_FILE: world ${world.id}: name is already used.`);
+}
+
 /** The file is the WORLDS_FILE of the login server, so an owner writes it once. */
 export function parseWorlds(
 	source: unknown,
@@ -69,13 +85,15 @@ export function parseWorlds(
 			pvpType,
 			database: String(database),
 		};
-		const same = (left: string, right?: string) =>
-			left.toLowerCase() === right?.trim().toLowerCase();
 		if (worlds.some((other) => other.id === world.id))
 			fail('id is already used');
-		if ([main, ...worlds].some((other) => same(world.name, other.name)))
+		if ([main, ...worlds].some((other) => sameName(world.name, other.name)))
 			fail('name is already used');
-		if ([main, ...worlds].some((other) => same(world.database, other.database)))
+		if (
+			[main, ...worlds].some((other) =>
+				sameName(world.database, other.database),
+			)
+		)
 			fail('database is already used');
 		worlds.push(world);
 	}

@@ -9,7 +9,7 @@
 	import OnlineIndicator from '$lib/components/ui/OnlineIndicator.svelte';
 	import SearchQuerier from '$lib/components/ui/SearchQuerier.svelte';
 	import WorldSelect from '$lib/components/ui/WorldSelect.svelte';
-	import { serverAvailability } from '$lib/stores/online-status';
+	import { worldAvailability } from '$lib/stores/online-status';
 	import { getThemeContext } from '$lib/themes/context';
 
 	import type { PageData } from './$types';
@@ -72,7 +72,9 @@
 									<div class="flex flex-col w-fit">
 										<span
 											class="font-semibold flex flex-row gap-1 items-center">
-											<OnlineIndicator online={guild.leader.online} />
+											<OnlineIndicator
+												online={guild.leader.online}
+												world={guild.world} />
 											<a
 												href={`/characters/${encodeURIComponent(guild.leader.name)}`}
 												class="anchor">
@@ -83,9 +85,9 @@
 								</td>
 								<td>
 									<span class="flex flex-row items-center gap-0">
-										{guild.members} ({$serverAvailability === null
+										{guild.members} ({$worldAvailability(guild.world) === null
 											? $_('server-status-unknown')
-											: $serverAvailability
+											: $worldAvailability(guild.world)
 												? guild.onlineMembers
 												: $_('offline')})
 									</span>

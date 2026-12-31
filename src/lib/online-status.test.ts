@@ -4,8 +4,10 @@ import { test } from 'node:test';
 import {
 	onlineCounter,
 	type OnlineStatus,
+	parseOnlineStatus,
 	playerOnline,
 	pollOnlineStatus,
+	worldReachable,
 } from './online-status';
 
 void test('database presence requires a confirmed reachable server', () => {
@@ -14,6 +16,19 @@ void test('database presence requires a confirmed reachable server', () => {
 	assert.equal(playerOnline(true, null), null);
 	for (const server of [true, false, null])
 		assert.equal(playerOnline(false, server), false);
+});
+
+void test('each world has its own reachability when there are several', () => {
+	const status = parseOnlineStatus({
+		serverOnline: true,
+		onlinePlayerCount: 0,
+		worlds: { Main: false, Second: true },
+	});
+	assert.ok(status);
+	assert.equal(worldReachable(status, 'Main'), false);
+	assert.equal(worldReachable(status, 'Second'), true);
+	assert.equal(worldReachable(status), true);
+	assert.equal(worldReachable({ serverOnline: false }, 'Main'), false);
 });
 
 async function withPollingFixture(

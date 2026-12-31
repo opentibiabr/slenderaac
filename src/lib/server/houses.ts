@@ -20,6 +20,8 @@ type HouseRow = {
 
 export async function loadHouses(
 	database: PrismaClient,
+	/** The descriptions come from the main world, so another map lacks some. */
+	{ keepUndescribed = false } = {},
 ): Promise<PublicHouse[]> {
 	const [columns, definitions] = await Promise.all([
 		database.$queryRaw<{ name: string }[]>`SELECT COLUMN_NAME AS name
@@ -43,7 +45,7 @@ export async function loadHouses(
 		ORDER BY h.name, h.id`);
 	const metadata = new Map(definitions.map((house) => [house.id, house]));
 	return rows
-		.filter((house) => metadata.has(house.id))
+		.filter((house) => keepUndescribed || metadata.has(house.id))
 		.map((house) => ({
 			id: house.id,
 			name: house.name,

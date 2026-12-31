@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { error } from '@sveltejs/kit';
 
 import { loadWorldConfig } from '$lib/server/catalog';
@@ -8,7 +8,7 @@ import {
 	openDatabase,
 	prisma,
 } from '$lib/server/prisma';
-import { loadWorlds } from '$lib/server/world-list';
+import { assertMainName, loadWorlds } from '$lib/server/world-list';
 import { parseWorldConfig, type WorldConfig } from '$lib/worlds';
 
 import { env } from '$env/dynamic/private';
@@ -42,15 +42,19 @@ export const hasSeveralWorlds = additionalWorlds.length > 0;
  */
 const nameLock = openDatabase(databaseConfiguration.database, 1);
 const NAME_LOCK = 'slender_world_names';
+/** Apart from the name lock, so a slow creation does not delay other accounts. */
+const accountLock = openDatabase(databaseConfiguration.database, 1);
 
 export async function serverName(): Promise<string> {
 	return env.SERVER_NAME?.trim() || (await loadWorldConfig()).name || 'Server';
 }
 
 export async function mainWorld(): Promise<World> {
+	const name = await serverName();
+	assertMainName(name, additionalWorlds);
 	return {
 		id: 0,
-		name: await serverName(),
+		name,
 		address: SERVER_ADDRESS,
 		port: SERVER_PORT,
 		database: prisma,
@@ -184,18 +188,46 @@ export async function createWithUniqueName<T>(
 		)) !== null;
 	if (!hasSeveralWorlds) return (await isTaken()) ? null : create();
 
-	// The end of the transaction frees the row, also when the process stops.
-	return nameLock.$transaction(
-		async (tx) => {
-			// One statement: a shared lock first, as INSERT IGNORE takes, could deadlock.
-			await tx.$executeRaw`
-				INSERT INTO server_config (config, value) VALUES (${NAME_LOCK}, '')
-				ON DUPLICATE KEY UPDATE value = value`;
-			if (await isTaken()) return null;
-			// Fails when the transaction ran out of time, and with it the lock.
-			await tx.$queryRaw`SELECT 1`;
-			return create();
-		},
-		{ maxWait: 10_000, timeout: 20_000 },
-	);
+	return whileLocked(nameLock, NAME_LOCK, async (tx) => {
+		if (await isTaken()) return null;
+		// Fails when the transaction ran out of time, and with it the lock.
+		await tx.$queryRaw`SELECT 1`;
+		return create();
+	});
+}
+
+/** One change at a time for an account, also between processes of the site. */
+export async function withAccountLock<T>(
+	accountId: number,
+	change: () => Promise<T>,
+): Promise<T> {
+	if (!hasSeveralWorlds) return change();
+	return whileLocked(accountLock, `slender_account_${accountId}`, change);
+}
+
+/** Runs while a row of `server_config` of the main database is locked. */
+async function whileLocked<T>(
+	lock: PrismaClient,
+	key: string,
+	run: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+	const done: T[] = [];
+	try {
+		// The end of the transaction frees the row, also when the process stops.
+		await lock.$transaction(
+			async (tx) => {
+				// One statement: a shared lock first, as INSERT IGNORE takes, could deadlock.
+				await tx.$executeRaw`
+					INSERT INTO server_config (config, value) VALUES (${key}, '')
+					ON DUPLICATE KEY UPDATE value = value`;
+				done.push(await run(tx));
+			},
+			{ maxWait: 10_000, timeout: 20_000 },
+		);
+	} catch (cause) {
+		if (!done.length) throw cause;
+		// What ran is saved in other connections, so it did not fail.
+		log('error', 'worlds', `A lock ended early code=${errorCode(cause)}`);
+	}
+	return done[0];
 }

@@ -14,7 +14,7 @@
 	import { playerOnline } from '$lib/online-status';
 	import { vocationString } from '$lib/players';
 	import { sortHref } from '$lib/sorting';
-	import { serverAvailability } from '$lib/stores/online-status';
+	import { worldAvailability } from '$lib/stores/online-status';
 
 	export let characters: (Player | PlayerWithRank)[];
 	export let ranked = false;
@@ -70,7 +70,7 @@
 					{#each characters as character}
 						{@const online = playerOnline(
 							character.online,
-							$serverAvailability,
+							$worldAvailability(character.world),
 						)}
 						<tr>
 							{#if ranked}<td>{'rank' in character ? character.rank : ''}</td

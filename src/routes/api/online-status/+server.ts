@@ -20,6 +20,13 @@ export const GET: RequestHandler = async () => {
 	const onlinePlayerCount = counts.reduce((sum, { value }) => sum + value, 0);
 
 	return json({
+		...(worlds.length > 1
+			? {
+					worlds: Object.fromEntries(
+						worlds.map(({ name }, index) => [name, reachable[index]]),
+					),
+				}
+			: {}),
 		serverOnline,
 		onlinePlayerCount,
 		topbarStats: null,

@@ -5,7 +5,7 @@ import {
 } from '$lib/server/achievement-ranking';
 import { dbToPlayer, PlayerSelectForList } from '$lib/server/players';
 import { isSkill, skillToColumn } from '$lib/server/skills';
-import { publicWorld, requestedWorld } from '$lib/server/worlds';
+import { publicWorld, requestedWorld, withWorld } from '$lib/server/worlds';
 
 import type { PageServerLoad } from './$types';
 
@@ -78,7 +78,7 @@ export const load = (async ({ url }) => {
 				return player
 					? [
 							{
-								...dbToPlayer(player),
+								...withWorld(dbToPlayer(player), selectedWorld),
 								rank: skip + index + 1,
 								skill: entry.points.toLocaleString(undefined),
 							},
@@ -115,7 +115,7 @@ export const load = (async ({ url }) => {
 		updatedAt: new Date(),
 		characters: characters.map(dbToPlayer).map(
 			(player, index): PlayerWithRank => ({
-				...player,
+				...withWorld(player, selectedWorld),
 				rank: skip + index + 1,
 				skill: characters[index][skillColumn].toLocaleString(undefined),
 			}),

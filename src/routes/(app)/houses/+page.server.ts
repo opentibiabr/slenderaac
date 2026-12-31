@@ -13,7 +13,9 @@ export const load = (async ({ url }) => {
 		? await worldByName(selectedWorld)
 		: await mainWorld();
 	if (!world) throw error(404, 'World not found');
-	const houses = await loadHouses(world.database);
+	const houses = await loadHouses(world.database, {
+		keepUndescribed: world.id !== 0,
+	});
 	const towns = [...new Set(houses.map((house) => house.town))].sort((a, b) =>
 		a.localeCompare(b, 'en'),
 	);

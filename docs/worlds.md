@@ -51,6 +51,8 @@ every world. An invalid file stops the website with the reason.
   world. The address chooses it, for example `/highscores?world=Second%20World`.
   Without `world`, it is the main one.
 - The worlds page lists all of them.
+- The header says the server is online when any world is. The status of a
+  character or a guild follows the server of its world.
 - The account page, the character search and the client login have the characters
   of every world. A character is created in the world chosen on the page.
 - A character or a guild created on the website has a name that no other world

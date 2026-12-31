@@ -9,6 +9,7 @@ import {
 	gameWorlds,
 	publicWorld,
 	readEveryWorld,
+	withWorld,
 	type World,
 	worldByName,
 } from '$lib/server/worlds';
@@ -50,7 +51,9 @@ export const load = (async ({ url }) => {
 		worlds,
 		names: (await gameWorlds()).map((each) => each.name),
 		selected: Boolean(world),
-		characters,
+		characters: world
+			? characters.map((character) => withWorld(character, world))
+			: characters,
 		sort,
 		order,
 	};

@@ -29,7 +29,8 @@ export function openDatabase(
 	connections?: number,
 ): PrismaClient {
 	const url = new URL(databaseConfiguration.url);
-	url.pathname = `/${encodeURIComponent(database)}`;
+	// Prisma does not decode the name, so a `$` must stay as it is.
+	url.pathname = `/${database}`;
 	if (connections)
 		url.searchParams.set('connection_limit', String(connections));
 	return new PrismaClient({ datasourceUrl: url.href });

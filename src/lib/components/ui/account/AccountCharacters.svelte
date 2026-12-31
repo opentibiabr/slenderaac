@@ -78,7 +78,9 @@
 							<td class="account-characters__identity">
 								<div class="flex flex-col">
 									<span class="font-semibold flex flex-row gap-1 items-center">
-										<OnlineIndicator online={character.online} />
+										<OnlineIndicator
+											online={character.online}
+											world={character.world} />
 										<a
 											href={`/characters/${encodeURIComponent(character.name)}`}
 											class="anchor account-characters__name">

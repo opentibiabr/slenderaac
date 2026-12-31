@@ -1,6 +1,6 @@
 import { loadOnlinePlayers } from '$lib/server/online-players';
 import { serverReachable } from '$lib/server/server-status';
-import { requestedWorld } from '$lib/server/worlds';
+import { requestedWorld, withWorld } from '$lib/server/worlds';
 import { isOrder, isSort } from '$lib/sorting';
 
 import type { PageServerLoad } from './$types';
@@ -19,7 +19,7 @@ export const load = (async ({ url }) => {
 	return {
 		title: "Who's online?",
 		serverOnline,
-		characters,
+		characters: characters.map((character) => withWorld(character, world)),
 		sort,
 		order,
 	};

@@ -1,5 +1,5 @@
 import { dbToPlayer, PlayerSelectForList } from '$lib/server/players';
-import { findInWorlds, hasSeveralWorlds } from '$lib/server/worlds';
+import { findInWorlds, hasSeveralWorlds, withWorld } from '$lib/server/worlds';
 import { $_ } from '$lib/utils';
 
 import type { LayoutServerLoad } from './$types';
@@ -77,8 +77,10 @@ export const load = (async ({ locals, params }) => {
 			description: guild.description,
 			balance: guild.balance,
 			createdAt: guild.created_at,
-			owner: dbToPlayer(guild.owner),
-			invited: guild.guild_invites.map((invite) => dbToPlayer(invite.player)),
+			owner: withWorld(dbToPlayer(guild.owner), world),
+			invited: guild.guild_invites.map((invite) =>
+				withWorld(dbToPlayer(invite.player), world),
+			),
 			memberships: guild.guild_ranks.flatMap((rank) =>
 				rank.guild_membership.map((membership) => ({
 					id: membership.player.id,
@@ -98,7 +100,7 @@ export const load = (async ({ locals, params }) => {
 				level: rank.level,
 				order: rank.order,
 				members: rank.guild_membership.map((membership) =>
-					dbToPlayer(membership.player),
+					withWorld(dbToPlayer(membership.player), world),
 				),
 			})),
 		},
