@@ -13,12 +13,15 @@ const OWNER_ACCOUNT = 1;
 const LEADER_ACCOUNT = 2;
 const MEMBER_ACCOUNT = 3;
 const OUTSIDER_ACCOUNT = 4;
+const FORGED_ACCOUNT = 6;
 
 const members = [
 	{ id: 10, name: 'Owner', account_id: OWNER_ACCOUNT, level: 3 },
 	{ id: 20, name: 'Leader', account_id: LEADER_ACCOUNT, level: 3 },
 	{ id: 21, name: 'Second', account_id: 5, level: 3 },
 	{ id: 30, name: 'Member', account_id: MEMBER_ACCOUNT, level: 1 },
+	// a level saved before the levels were checked
+	{ id: 40, name: 'Forged', account_id: FORGED_ACCOUNT, level: 4 },
 ];
 
 function setup({ invitations = [] as number[] } = {}) {
@@ -72,7 +75,7 @@ function setup({ invitations = [] as number[] } = {}) {
 			}) => {
 				const player = [
 					...members,
-					{ id: 40, name: 'Outsider', account_id: OUTSIDER_ACCOUNT },
+					{ id: 50, name: 'Outsider', account_id: OUTSIDER_ACCOUNT },
 				].find(
 					(p) =>
 						p.name === where.name &&
@@ -183,6 +186,14 @@ void test('a member cannot get a rank of another guild', async () => {
 	});
 	assert.equal(forged.status, 400);
 	assert.equal(writes.length, 0);
+
+	await submit('edit', 'saveMembers', LEADER_ACCOUNT, {
+		'members.30.rank': '2',
+	});
+	assert.deepEqual(
+		writes.map(([name]) => name),
+		['membership.update'],
+	);
 });
 
 void test('no rank level gives the rights of the owner', async () => {
@@ -214,7 +225,7 @@ void test('no rank level gives the rights of the owner', async () => {
 });
 
 void test('only the invited character of the account joins', async () => {
-	const { writes, submit } = setup({ invitations: [40] });
+	const { writes, submit } = setup({ invitations: [50] });
 	const stranger = await submit('join', 'accept', MEMBER_ACCOUNT, {
 		name: 'Outsider',
 	});
@@ -243,6 +254,9 @@ void test('removal of members follows ownership and rank', async () => {
 		[OUTSIDER_ACCOUNT, 'Member', false],
 		[MEMBER_ACCOUNT, 'Member', true],
 		[LEADER_ACCOUNT, 'Member', true],
+		[LEADER_ACCOUNT, 'mEMBER', true],
+		[FORGED_ACCOUNT, 'Member', true],
+		[FORGED_ACCOUNT, 'Leader', false],
 		[LEADER_ACCOUNT, 'Second', false],
 		[LEADER_ACCOUNT, 'Owner', false],
 		[OWNER_ACCOUNT, 'Leader', true],
@@ -250,8 +264,13 @@ void test('removal of members follows ownership and rank', async () => {
 	];
 	for (const [account, name, allowed] of cases) {
 		const { writes, submit } = setup();
-		await submit('leave', 'default', account, { name });
+		const result = await submit('leave', 'default', account, { name });
 		assert.equal(writes.length, allowed ? 1 : 0, `${account} removes ${name}`);
+		assert.equal(
+			result.status,
+			allowed ? undefined : 303,
+			`${account} removes ${name}`,
+		);
 	}
 });
 
