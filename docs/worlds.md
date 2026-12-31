@@ -38,6 +38,10 @@ its `serverName` and `worldType` its `worldType`. The main world is not in the
 file: it keeps using `SERVER_NAME`, `SERVER_ADDRESS`, `SERVER_PORT`,
 `SERVER_LOCATION` and `PVP_TYPE`.
 
+The id of a character must not repeat in another world: the website finds a
+character of the account by it. The game server gives each additional world its own
+range of ids when it creates the world, so there is nothing to do for this.
+
 The database user of the website needs the same permissions in the database of
 every world. An invalid file stops the website with the reason.
 
