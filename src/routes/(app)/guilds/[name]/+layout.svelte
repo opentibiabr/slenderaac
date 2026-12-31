@@ -94,7 +94,8 @@
 									rankLevel={rank.level}
 									isOwner={isCharacerOwner(character.name)}
 									isSelf={isSelf(character.name)}
-									canRemovePlayer={isLeader}
+									canRemovePlayer={isOwner ||
+										(isLeader && rank.level < data.rankLevelInGuild)}
 									guildName={guild.name} />
 							{/each}
 						</tbody>

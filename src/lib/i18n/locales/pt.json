@@ -304,6 +304,7 @@
 	"guilds-ranks-new": "(membro)",
 	"remove": "Remover",
 	"guilds-ranks-delete-last": "Não é possível remover o último rank restante",
+	"guilds-leader-demotion": "Só o dono da guild pode rebaixar um líder",
 	"guilds-ranks-not-found": "Rank não encontrado",
 	"guilds-ranks-delete-promotion": "Não há ranks do mesmo nível ou mais baixos disponíveis para mover jogadores",
 	"saved": "Salvo",
