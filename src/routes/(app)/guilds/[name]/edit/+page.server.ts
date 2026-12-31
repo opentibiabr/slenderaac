@@ -2,6 +2,7 @@ import { type Actions, fail } from '@sveltejs/kit';
 import { setFlash } from 'sveltekit-flash-message/server';
 import invariant from 'tiny-invariant';
 
+import { GUILD_RANK_LEVELS } from '$lib/guilds';
 import { ensureGuildWithPermission } from '$lib/server/guilds';
 import { prisma } from '$lib/server/prisma';
 import {
@@ -91,6 +92,25 @@ export const actions = {
 			return fail(400, { invalid: true, errors });
 		}
 
+		const guildRanks = await prisma.guildRanks.findMany({
+			where: { guild_id: guild.id },
+			select: { id: true },
+		});
+		if (
+			Object.values(memberData).some(
+				({ rank }) =>
+					rank !== undefined && !guildRanks.some(({ id }) => id === rank),
+			)
+		) {
+			return fail(400, {
+				invalid: true,
+				errors: { global: [$_('guilds-ranks-not-found')] } as Record<
+					string,
+					string[]
+				>,
+			});
+		}
+
 		for (const memberId of Object.keys(memberData)) {
 			const member = memberData[Number(memberId)];
 			await prisma.guildMembership.updateMany({
@@ -143,11 +163,27 @@ export const actions = {
 			return fail(400, { invalid: true, errors });
 		}
 
+		if (
+			Object.values(rankData).some(
+				({ level }) =>
+					level !== undefined && !GUILD_RANK_LEVELS.includes(level),
+			)
+		) {
+			return fail(400, {
+				invalid: true,
+				errors: { global: [$_('validations.number')] } as Record<
+					string,
+					string[]
+				>,
+			});
+		}
+
 		for (const rankId of Object.keys(rankData)) {
-			const rank = rankData[Number(rankId)];
+			// only the fields of the form: never the id or the guild of the rank
+			const { name, level, order } = rankData[Number(rankId)];
 			await prisma.guildRanks.updateMany({
 				where: { id: Number(rankId), guild_id: guild.id },
-				data: rank,
+				data: { name, level, order },
 			});
 		}
 

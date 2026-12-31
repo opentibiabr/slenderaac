@@ -32,9 +32,17 @@ export const actions = {
 			return fail(400, { errors: { global: [$_('characters-invalid-name')] } });
 		}
 
+		const member = await prisma.guildMembership.findFirst({
+			where: { guild_id: guild.id, player: { name: playerName } },
+			select: { player_id: true },
+		});
+		if (!member) {
+			return fail(400, { errors: { global: [$_('characters-invalid-name')] } });
+		}
+
 		await prisma.guilds.update({
 			where: { id: guild.id },
-			data: { owner: { connect: { name: playerName } } },
+			data: { owner: { connect: { id: member.player_id } } },
 		});
 
 		throw redirect(

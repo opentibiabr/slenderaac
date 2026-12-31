@@ -1,6 +1,6 @@
 import { type Actions, fail } from '@sveltejs/kit';
 
-import { ensureGuildWithMembership } from '$lib/server/guilds';
+import { ensureGuildMemberRemoval } from '$lib/server/guilds';
 import { prisma } from '$lib/server/prisma';
 import { $_ } from '$lib/utils';
 
@@ -12,7 +12,7 @@ export const actions = {
 			return fail(400, { errors: { global: [$_('characters-invalid-name')] } });
 		}
 
-		const guild = await ensureGuildWithMembership({
+		const { guildId, playerId } = await ensureGuildMemberRemoval({
 			locals,
 			params,
 			characterName: playerName,
@@ -20,8 +20,8 @@ export const actions = {
 
 		await prisma.guildMembership.deleteMany({
 			where: {
-				guild_id: guild.id,
-				player: { name: playerName },
+				guild_id: guildId,
+				player_id: playerId,
 			},
 		});
 

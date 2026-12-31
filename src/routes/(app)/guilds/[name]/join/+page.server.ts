@@ -22,7 +22,11 @@ const commit = (accept: boolean) =>
 		}
 
 		const player = await prisma.players.findFirst({
-			where: { name: playerName, deletion: 0 },
+			where: {
+				name: playerName,
+				deletion: 0,
+				account_id: locals.session?.accountId,
+			},
 			select: PlayerSelectForList,
 		});
 
@@ -46,25 +50,38 @@ const commit = (accept: boolean) =>
 			});
 		}
 
-		await prisma.$transaction([
-			prisma.guildInvites.deleteMany({
+		const rankId = accept ? await guildLowestRankId(guild.id) : undefined;
+		const invited = await prisma.$transaction(async (tx) => {
+			const { count } = await tx.guildInvites.deleteMany({
 				where: {
 					guild_id: guild.id,
 					player_id: player.id,
 				},
-			}),
-			...(accept
-				? [
-						prisma.guildMembership.create({
-							data: {
-								guild_id: guild.id,
-								player_id: player.id,
-								rank_id: await guildLowestRankId(guild.id),
-							},
-						}),
-				  ]
-				: []),
-		]);
+			});
+			if (count === 0) {
+				return false;
+			}
+			if (rankId !== undefined) {
+				await tx.guildMembership.create({
+					data: {
+						guild_id: guild.id,
+						player_id: player.id,
+						rank_id: rankId,
+					},
+				});
+			}
+			return true;
+		});
+
+		if (!invited) {
+			return fail(403, {
+				errors: {
+					global: [
+						$_('characters-not-found', { values: { name: playerName } }),
+					],
+				},
+			});
+		}
 
 		return {};
 	}) satisfies Actions[number];

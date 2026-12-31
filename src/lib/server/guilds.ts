@@ -2,6 +2,7 @@ import type { Guilds } from '@prisma/client';
 import { redirect } from '@sveltejs/kit';
 import invariant from 'tiny-invariant';
 
+import { canRemoveGuildMember, GUILD_OWNER_LEVEL } from '$lib/guilds';
 import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
 
@@ -18,14 +19,19 @@ export async function getGuildWithMinRank({
 		where: {
 			name: guildName,
 			OR: [
-				{
-					guild_membership: {
-						some: {
-							rank: { level: { gte: minRank } },
-							player: { account_id: accountId },
-						},
-					},
-				},
+				// no rank grants the rights of the owner
+				...(minRank < GUILD_OWNER_LEVEL
+					? [
+							{
+								guild_membership: {
+									some: {
+										rank: { level: { gte: minRank } },
+										player: { account_id: accountId },
+									},
+								},
+							},
+						]
+					: []),
 				{ owner: { account_id: accountId } },
 			],
 		},
@@ -99,24 +105,8 @@ export async function ensureGuildWithInvitation({
 	return guild;
 }
 
-export async function getGuildWithMembership({
-	guildName,
-	characterName,
-}: {
-	guildName: string;
-	characterName: string;
-}) {
-	return prisma.guilds.findFirst({
-		where: {
-			name: guildName,
-			guild_membership: {
-				some: { player: { name: characterName } },
-			},
-		},
-	});
-}
-
-export async function ensureGuildWithMembership({
+// The guild, if the account of the session may remove this character from it.
+export async function ensureGuildMemberRemoval({
 	locals,
 	params,
 	characterName,
@@ -124,34 +114,57 @@ export async function ensureGuildWithMembership({
 	locals: App.Locals;
 	params: Partial<Record<string, string>>;
 	characterName: string;
-}): Promise<Guilds> {
+}) {
 	requireLogin(locals);
 
 	const guildName = params.name;
 	invariant(typeof guildName === 'string', 'guildName is not a string');
+	const { accountId } = locals.session;
 
-	const guild = await getGuildWithMembership({
-		guildName,
-		characterName,
+	const guild = await prisma.guilds.findFirst({
+		where: { name: guildName },
+		select: {
+			id: true,
+			ownerid: true,
+			owner: { select: { account_id: true } },
+			guild_membership: {
+				select: {
+					player_id: true,
+					player: { select: { name: true, account_id: true } },
+					rank: { select: { level: true } },
+				},
+			},
+		},
 	});
+	const target = guild?.guild_membership.find(
+		(member) =>
+			member.player.name.toLowerCase() === characterName.toLowerCase(),
+	);
 
-	if (!guild) {
+	if (
+		!guild ||
+		!target ||
+		!canRemoveGuildMember({
+			actorLevel:
+				guild.owner.account_id === accountId
+					? GUILD_OWNER_LEVEL
+					: Math.max(
+							-1,
+							...guild.guild_membership
+								.filter((member) => member.player.account_id === accountId)
+								.map((member) =>
+									Math.min(member.rank.level, GUILD_OWNER_LEVEL - 1),
+								),
+						),
+			targetLevel: target.rank.level,
+			ownCharacter: target.player.account_id === accountId,
+			targetIsOwner: target.player_id === guild.ownerid,
+		})
+	) {
 		throw redirect(303, `/guilds/${guildName}`);
 	}
 
-	if (
-		(await prisma.players.count({
-			where: { name: characterName, account_id: locals.session.accountId },
-		})) === 1
-	) {
-		return guild;
-	}
-
-	return ensureGuildWithPermission({
-		locals,
-		params,
-		minRank: 1,
-	});
+	return { guildId: guild.id, playerId: target.player_id };
 }
 
 export async function guildLowestRankId(guildId: number) {
