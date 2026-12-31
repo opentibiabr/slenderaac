@@ -1,7 +1,9 @@
+import type { PrismaClient } from '@prisma/client';
+
 import { prisma } from '$lib/server/prisma';
 
-export async function getAvailableTowns() {
-	let towns = await prisma.towns.findMany({
+export async function getAvailableTowns(database: PrismaClient = prisma) {
+	let towns = await database.towns.findMany({
 		where: { starter: true },
 		select: { id: true, name: true },
 	});
@@ -22,7 +24,7 @@ export async function getAvailableTowns() {
 						id: 3,
 						name: 'Rookgaard',
 					},
-			  ];
+				];
 
 	if (towns[0].name === 'Dawnport Tutorial') {
 		towns = towns.slice(1);

@@ -2,7 +2,6 @@ import { type Actions, fail } from '@sveltejs/kit';
 import { redirect } from 'sveltekit-flash-message/server';
 
 import { ensureGuildWithPermission } from '$lib/server/guilds';
-import { prisma } from '$lib/server/prisma';
 import { $_ } from '$lib/utils';
 
 import type { PageServerLoad } from './$types';
@@ -20,7 +19,7 @@ export const load = (async ({ locals, params }) => {
 export const actions = {
 	default: async (event) => {
 		const { locals, request, params } = event;
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 4,
@@ -32,7 +31,7 @@ export const actions = {
 			return fail(400, { errors: { global: [$_('characters-invalid-name')] } });
 		}
 
-		await prisma.guilds.update({
+		await database.guilds.update({
 			where: { id: guild.id },
 			data: { owner: { connect: { name: playerName } } },
 		});

@@ -9,33 +9,41 @@ import {
 } from '$lib/achievement-showcase';
 import { loadAchievements } from '$lib/server/catalog';
 import { nativeCharacterAchievements } from '$lib/server/character-achievements';
-import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
+import { findInWorlds } from '$lib/server/worlds';
 import { layoutLoginHref } from '$lib/themes/navigation';
 
 import type { Actions, PageServerLoad } from './$types';
 
 export const load = (async ({ locals, params, url }) => {
 	requireLogin(locals, '', layoutLoginHref(url));
-	const player = await prisma.players.findFirst({
-		where: {
-			name: params.name,
-			account_id: locals.session.accountId,
-			deletion: 0,
-		},
-		select: {
-			id: true,
-			name: true,
-			achievement_showcase: {
-				select: { achievement_id: true },
-				orderBy: { position: 'asc' },
-				take: MAX_SHOWCASE_ACHIEVEMENTS,
+	const accountId = locals.session.accountId;
+	const found = await findInWorlds((database) =>
+		database.players.findFirst({
+			where: {
+				name: params.name,
+				account_id: accountId,
+				deletion: 0,
 			},
-		},
-	});
-	if (!player) throw error(404, 'Character not found');
+			select: {
+				id: true,
+				name: true,
+				achievement_showcase: {
+					select: { achievement_id: true },
+					orderBy: { position: 'asc' },
+					take: MAX_SHOWCASE_ACHIEVEMENTS,
+				},
+			},
+		}),
+	);
+	if (!found) throw error(404, 'Character not found');
+	const { value: player, world } = found;
 	const catalog = await loadAchievements();
-	const achievements = await nativeCharacterAchievements(player.id, catalog);
+	const achievements = await nativeCharacterAchievements(
+		player.id,
+		catalog,
+		world.database,
+	);
 	return {
 		characterName: player.name,
 		configured: catalog.length > 0,
@@ -62,8 +70,15 @@ export const actions = {
 				message: 'Achievement details are unavailable. Please try again later.',
 			});
 		const accountId = locals.session.accountId;
+		const found = await findInWorlds((database) =>
+			database.players.findFirst({
+				where: { name: params.name, account_id: accountId, deletion: 0 },
+				select: { id: true },
+			}),
+		);
+		if (!found) return fail(404, { message: 'Character not found.' });
 		try {
-			const result = await prisma.$transaction(
+			const result = await found.world.database.$transaction(
 				async (database) => {
 					const player = await database.players.findFirst({
 						where: { name: params.name, account_id: accountId, deletion: 0 },

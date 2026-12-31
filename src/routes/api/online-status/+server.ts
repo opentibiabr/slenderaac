@@ -1,18 +1,23 @@
 import { json } from '@sveltejs/kit';
 
 import { publicOnlinePlayers } from '$lib/server/online-players';
-import { prisma } from '$lib/server/prisma';
 import { serverReachable } from '$lib/server/server-status';
-
-import { SERVER_ADDRESS, SERVER_PORT } from '$env/static/private';
+import { gameWorlds, readEveryWorld } from '$lib/server/worlds';
 
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async () => {
-	const [serverOnline, onlinePlayerCount] = await Promise.all([
-		serverReachable(SERVER_ADDRESS, SERVER_PORT),
-		prisma.playerOnline.count({ where: publicOnlinePlayers }),
+	const worlds = await gameWorlds();
+	const [reachable, counts] = await Promise.all([
+		Promise.all(
+			worlds.map(({ address, port }) => serverReachable(address, port)),
+		),
+		readEveryWorld((database) =>
+			database.playerOnline.count({ where: publicOnlinePlayers }),
+		),
 	]);
+	const serverOnline = reachable.includes(true);
+	const onlinePlayerCount = counts.reduce((sum, { value }) => sum + value, 0);
 
 	return json({
 		serverOnline,

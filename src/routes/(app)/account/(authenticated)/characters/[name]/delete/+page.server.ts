@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { fail } from '@sveltejs/kit';
 import { redirect } from 'sveltekit-flash-message/server';
 import invariant from 'tiny-invariant';
@@ -5,6 +6,7 @@ import invariant from 'tiny-invariant';
 import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
 import { comparePassword } from '$lib/server/utils';
+import { findInWorlds } from '$lib/server/worlds';
 
 import type { Actions, PageServerLoad } from './$types';
 
@@ -28,10 +30,17 @@ export const actions = {
 		const characterName = params.name;
 		invariant(characterName, 'Missing required fields');
 
+		const accountId = locals.session.accountId;
+		const found = await findInWorlds((database) =>
+			database.players.findFirst({
+				where: { name: characterName, account_id: accountId },
+			}),
+		);
+
 		const undelete = url.searchParams.get('cancel');
 		if (undelete === 'true') {
-			await prisma.players.updateMany({
-				where: { name: characterName, account_id: locals.session?.accountId },
+			await found?.world.database.players.update({
+				where: { id: found.value.id },
 				data: { deletion: 0 },
 			});
 			throw redirect(
@@ -60,10 +69,7 @@ export const actions = {
 			});
 		}
 
-		const existingPlayer = await prisma.players.findFirst({
-			where: { name: characterName, account_id: locals.session?.accountId },
-		});
-		if (!existingPlayer) {
+		if (!found) {
 			return fail(400, {
 				errors: {
 					characterName: ['Character does not exist'],
@@ -71,37 +77,40 @@ export const actions = {
 			});
 		}
 
+		const { value: existingPlayer, world } = found;
 		// calculnate deletion date (30 days from now)
 		const deletionDate = new Date();
 		deletionDate.setDate(deletionDate.getDate() + 30);
 		// onvert to timestamp (seconds)
 		const deletionTimestamp = Math.floor(deletionDate.getTime() / 1000);
-		const ops = [
-			prisma.players.update({
+		let nextMain: Prisma.PrismaPromise<unknown> | undefined;
+		const ops: Prisma.PrismaPromise<unknown>[] = [
+			world.database.players.update({
 				where: { id: existingPlayer.id },
 				data: { deletion: deletionTimestamp, is_main: false },
 			}),
 		];
 
 		if (existingPlayer.is_main) {
-			const otherCharacter = await prisma.players.findFirst({
-				where: {
-					account_id: locals.session?.accountId,
-					is_main: false,
-					deletion: 0,
-				},
-			});
-			if (otherCharacter) {
+			const other = await findInWorlds((database) =>
+				database.players.findFirst({
+					where: { account_id: accountId, is_main: false, deletion: 0 },
+				}),
+			);
+			if (other) {
 				ops.push(
-					prisma.players.update({
-						where: { id: otherCharacter.id },
+					other.world.database.players.update({
+						where: { id: other.value.id },
 						data: { is_main: true },
 					}),
 				);
+				if (other.world.id !== world.id) nextMain = ops.pop();
 			}
 		}
 
-		await prisma.$transaction(ops);
+		await world.database.$transaction(ops);
+		// A transaction covers one world only.
+		await nextMain;
 
 		throw redirect(
 			'/account',

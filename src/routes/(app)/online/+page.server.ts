@@ -1,8 +1,7 @@
 import { loadOnlinePlayers } from '$lib/server/online-players';
 import { serverReachable } from '$lib/server/server-status';
+import { requestedWorld } from '$lib/server/worlds';
 import { isOrder, isSort } from '$lib/sorting';
-
-import { SERVER_ADDRESS, SERVER_PORT } from '$env/static/private';
 
 import type { PageServerLoad } from './$types';
 
@@ -11,9 +10,10 @@ export const load = (async ({ url }) => {
 	const requestedOrder = url.searchParams.get('order');
 	const sort = isSort(requestedSort) ? requestedSort : 'name';
 	const order = isOrder(requestedOrder) ? requestedOrder : 'asc';
+	const world = await requestedWorld(url);
 	const [serverOnline, characters] = await Promise.all([
-		serverReachable(SERVER_ADDRESS, SERVER_PORT),
-		loadOnlinePlayers(sort, order),
+		serverReachable(world.address, world.port),
+		loadOnlinePlayers(world.database, sort, order),
 	]);
 
 	return {

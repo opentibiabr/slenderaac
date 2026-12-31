@@ -4,34 +4,52 @@ import {
 	loadOnlinePlayers,
 	publicOnlinePlayers,
 } from '$lib/server/online-players';
-import { prisma } from '$lib/server/prisma';
 import { serverReachable } from '$lib/server/server-status';
-import { configuredWorld } from '$lib/server/worlds';
+import {
+	gameWorlds,
+	publicWorld,
+	readEveryWorld,
+	type World,
+	worldByName,
+} from '$lib/server/worlds';
 import { onlineRecord, worldSorting } from '$lib/worlds';
-
-import { SERVER_ADDRESS, SERVER_PORT } from '$env/static/private';
 
 import type { PageServerLoad } from './$types';
 
+async function worldStatus(world: World) {
+	const [record, onlineCount, online] = await Promise.all([
+		world.database.serverConfig.findUnique({
+			where: { config: 'players_record' },
+		}),
+		world.database.playerOnline.count({ where: publicOnlinePlayers }),
+		serverReachable(world.address, world.port),
+	]);
+	return {
+		...publicWorld(world),
+		online,
+		onlineCount,
+		onlineRecord: onlineRecord(record?.value),
+	};
+}
+
 export const load = (async ({ url }) => {
-	const world = await configuredWorld();
-	const selected = url.searchParams.get('world') || null;
-	if (selected && selected.toLowerCase() !== world.name.toLowerCase())
-		throw error(404, 'World not found');
+	const name = url.searchParams.get('world') || null;
+	const world = name ? await worldByName(name) : null;
+	if (name && !world) throw error(404, 'World not found');
 	const { sort, order } = worldSorting(url.searchParams);
-	const [record, characters, count, online] = await Promise.all([
-		prisma.serverConfig.findUnique({ where: { config: 'players_record' } }),
-		selected ? loadOnlinePlayers(sort, order, 'name') : [],
-		selected ? null : prisma.playerOnline.count({ where: publicOnlinePlayers }),
-		serverReachable(SERVER_ADDRESS, SERVER_PORT),
+	const [worlds, characters] = await Promise.all([
+		world
+			? [await worldStatus(world)]
+			: (await readEveryWorld((_database, each) => worldStatus(each))).map(
+					({ value }) => value,
+				),
+		world ? loadOnlinePlayers(world.database, sort, order, 'name') : [],
 	]);
 	return {
 		title: 'Worlds',
-		world,
-		selected: Boolean(selected),
-		online,
-		onlineRecord: onlineRecord(record?.value),
-		onlineCount: count ?? characters.length,
+		worlds,
+		names: (await gameWorlds()).map((each) => each.name),
+		selected: Boolean(world),
 		characters,
 		sort,
 		order,

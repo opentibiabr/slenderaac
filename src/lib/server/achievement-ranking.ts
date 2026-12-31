@@ -1,5 +1,6 @@
+import type { PrismaClient } from '@prisma/client';
+
 import { achievementPoints } from './achievement-points';
-import { prisma } from './prisma';
 
 type PointRow = { key_name: string; value: Uint8Array | null };
 type ReadRows = (after: string) => Promise<PointRow[]>;
@@ -46,16 +47,28 @@ export function createAchievementPointCache(read: ReadRows, now = Date.now) {
 	};
 }
 
-export const nativeAchievementPoints = createAchievementPointCache(
-	(after) =>
-		prisma.$queryRaw<PointRow[]>`
+const pointCaches = new Map<
+	PrismaClient,
+	ReturnType<typeof createAchievementPointCache>
+>();
+
+export function nativeAchievementPoints(database: PrismaClient) {
+	let cache = pointCaches.get(database);
+	if (!cache) {
+		cache = createAchievementPointCache(
+			(after) =>
+				database.$queryRaw<PointRow[]>`
 		SELECT key_name,
 			CASE WHEN OCTET_LENGTH(value) BETWEEN 2 AND 11 THEN value ELSE NULL END AS value
 		FROM kv_store
 		WHERE key_name LIKE 'player.%.achievements.points' AND key_name > ${after}
 		ORDER BY key_name ASC LIMIT ${BATCH_SIZE}
 	`,
-);
+		);
+		pointCaches.set(database, cache);
+	}
+	return cache();
+}
 
 export function rankAchievementPlayers(
 	playerIds: readonly number[],

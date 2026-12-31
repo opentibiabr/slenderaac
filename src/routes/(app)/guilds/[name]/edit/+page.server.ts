@@ -3,7 +3,6 @@ import { setFlash } from 'sveltekit-flash-message/server';
 import invariant from 'tiny-invariant';
 
 import { ensureGuildWithPermission } from '$lib/server/guilds';
-import { prisma } from '$lib/server/prisma';
 import {
 	guildNickValidator,
 	guildRankValidator,
@@ -33,7 +32,7 @@ export const load = (async ({ parent, locals, params }) => {
 export const actions = {
 	saveDescription: async (event) => {
 		const { request, locals, params } = event;
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 3,
@@ -49,7 +48,7 @@ export const actions = {
 		if (Object.keys(errors).length > 0) {
 			return fail(400, { invalid: true, errors });
 		}
-		await prisma.guilds.update({
+		await database.guilds.update({
 			where: { id: guild.id },
 			data: {
 				description: data.get('description')?.toString(),
@@ -61,7 +60,7 @@ export const actions = {
 
 	saveMembers: async (event) => {
 		const { request, locals, params } = event;
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 3,
@@ -93,7 +92,7 @@ export const actions = {
 
 		for (const memberId of Object.keys(memberData)) {
 			const member = memberData[Number(memberId)];
-			await prisma.guildMembership.updateMany({
+			await database.guildMembership.updateMany({
 				where: {
 					guild_id: guild.id,
 					player_id: Number(memberId),
@@ -110,7 +109,7 @@ export const actions = {
 
 	saveRanks: async (event) => {
 		const { request, locals, params } = event;
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 3,
@@ -145,7 +144,7 @@ export const actions = {
 
 		for (const rankId of Object.keys(rankData)) {
 			const rank = rankData[Number(rankId)];
-			await prisma.guildRanks.updateMany({
+			await database.guildRanks.updateMany({
 				where: { id: Number(rankId), guild_id: guild.id },
 				data: rank,
 			});
@@ -155,18 +154,18 @@ export const actions = {
 	},
 
 	addRank: async ({ locals, params }) => {
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 3,
 		});
 
-		await prisma.guildRanks.create({
+		await database.guildRanks.create({
 			data: {
 				guild_id: guild.id,
 				name: $_('guilds-ranks-new'),
 				level: 1,
-				order: await prisma.guildRanks.count({
+				order: await database.guildRanks.count({
 					where: { guild_id: guild.id, level: 1 },
 				}),
 			},
@@ -176,7 +175,7 @@ export const actions = {
 	},
 
 	deleteRank: async ({ url, locals, params }) => {
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 3,
@@ -185,7 +184,7 @@ export const actions = {
 		const rankId = Number(url.searchParams.get('rankId'));
 		invariant(!Number.isNaN(rankId), 'Invalid rank ID');
 
-		const rank = await prisma.guildRanks.findFirst({
+		const rank = await database.guildRanks.findFirst({
 			where: { id: rankId, guild_id: guild.id },
 		});
 		if (!rank) {
@@ -197,14 +196,15 @@ export const actions = {
 			});
 		}
 		if (
-			(await prisma.guildMembership.count({ where: { rank_id: rank.id } })) ===
-			0
+			(await database.guildMembership.count({
+				where: { rank_id: rank.id },
+			})) === 0
 		) {
-			await prisma.guildRanks.delete({ where: { id: rank.id } });
+			await database.guildRanks.delete({ where: { id: rank.id } });
 			return {};
 		}
 
-		const ranks = await prisma.guildRanks.findMany({
+		const ranks = await database.guildRanks.findMany({
 			where: {
 				guild_id: guild.id,
 			},
@@ -231,12 +231,12 @@ export const actions = {
 			});
 		}
 
-		await prisma.$transaction([
-			prisma.guildMembership.updateMany({
+		await database.$transaction([
+			database.guildMembership.updateMany({
 				where: { rank_id: rank.id },
 				data: { rank_id: nextRank.id },
 			}),
-			prisma.guildRanks.delete({
+			database.guildRanks.delete({
 				where: { id: rank.id },
 			}),
 		]);

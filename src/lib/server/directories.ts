@@ -4,6 +4,7 @@ import {
 	type DirectoryRecord,
 } from '$lib/directories';
 import { prisma } from '$lib/server/prisma';
+import { findInWorlds, readEveryWorld } from '$lib/server/worlds';
 
 const publicSelect = {
 	id: true,
@@ -32,10 +33,14 @@ export async function loadDirectory(
 		.map((entry) => entry.details.contactCharacter)
 		.filter(Boolean);
 	const players = names.length
-		? await prisma.players.findMany({
-				where: { name: { in: names }, deletion: 0 },
-				select: { name: true },
-			})
+		? (
+				await readEveryWorld((database) =>
+					database.players.findMany({
+						where: { name: { in: names }, deletion: 0 },
+						select: { name: true },
+					}),
+				)
+			).flatMap(({ value }) => value)
 		: [];
 	const contacts = new Set(players.map((player) => player.name.toLowerCase()));
 	return publicEntries.map((entry) => ({
@@ -62,9 +67,11 @@ export async function featuredFansite() {
 
 export async function checkDirectoryCharacter(name: string) {
 	if (!name) return true;
-	const player = await prisma.players.findFirst({
-		where: { name, deletion: 0 },
-		select: { id: true },
-	});
+	const player = await findInWorlds((database) =>
+		database.players.findFirst({
+			where: { name, deletion: 0 },
+			select: { id: true },
+		}),
+	);
 	return !!player;
 }

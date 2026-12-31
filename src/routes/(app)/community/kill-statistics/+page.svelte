@@ -30,8 +30,10 @@
 			<select class="select" id="kill-world" name="world">
 				{#if !data.selected}<option value="" selected>(choose world)</option
 					>{/if}
-				<option value={data.world} selected={data.selected}
-					>{data.world}</option>
+				{#each data.worlds as name}<option
+						value={name}
+						selected={data.selected && name === data.world}>{name}</option
+					>{/each}
 			</select>
 		</LabeledForm>
 	</PagePanel>

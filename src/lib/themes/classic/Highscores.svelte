@@ -6,12 +6,15 @@
 	import TableFilter from '$lib/components/ui/TableFilter.svelte';
 	import { highscoreCategories } from '$lib/highscores';
 	import { vocationFilters as vocations } from '$lib/players';
-	import { worldHref, worldPvpTypes } from '$lib/worlds';
+	import { keepWorld, worldHref, worldPvpTypes } from '$lib/worlds';
 
 	import type { PageData } from '../../../routes/(app)/highscores/$types';
 
 	export let data: PageData;
-	$: parameters = new URL('/highscores', $page.url).searchParams;
+	$: parameters = keepWorld(
+		new URL('/highscores', $page.url).searchParams,
+		$page.url,
+	);
 	function pageHref(number: number) {
 		const url = new URL($page.url);
 		url.searchParams.set('page', String(number));

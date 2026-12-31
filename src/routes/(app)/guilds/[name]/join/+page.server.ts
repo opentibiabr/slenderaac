@@ -5,12 +5,11 @@ import {
 	guildLowestRankId,
 } from '$lib/server/guilds';
 import { PlayerSelectForList } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
 import { $_ } from '$lib/utils';
 
 const commit = (accept: boolean) =>
 	(async ({ locals, request, params }) => {
-		const guild = await ensureGuildWithInvitation({
+		const { guild, database } = await ensureGuildWithInvitation({
 			locals,
 			params,
 		});
@@ -21,7 +20,7 @@ const commit = (accept: boolean) =>
 			return fail(400, { errors: { global: [$_('characters-invalid-name')] } });
 		}
 
-		const player = await prisma.players.findFirst({
+		const player = await database.players.findFirst({
 			where: { name: playerName, deletion: 0 },
 			select: PlayerSelectForList,
 		});
@@ -46,8 +45,8 @@ const commit = (accept: boolean) =>
 			});
 		}
 
-		await prisma.$transaction([
-			prisma.guildInvites.deleteMany({
+		await database.$transaction([
+			database.guildInvites.deleteMany({
 				where: {
 					guild_id: guild.id,
 					player_id: player.id,
@@ -55,14 +54,14 @@ const commit = (accept: boolean) =>
 			}),
 			...(accept
 				? [
-						prisma.guildMembership.create({
+						database.guildMembership.create({
 							data: {
 								guild_id: guild.id,
 								player_id: player.id,
-								rank_id: await guildLowestRankId(guild.id),
+								rank_id: await guildLowestRankId(guild.id, database),
 							},
 						}),
-				  ]
+					]
 				: []),
 		]);
 

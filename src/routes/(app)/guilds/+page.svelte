@@ -8,6 +8,7 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import OnlineIndicator from '$lib/components/ui/OnlineIndicator.svelte';
 	import SearchQuerier from '$lib/components/ui/SearchQuerier.svelte';
+	import WorldSelect from '$lib/components/ui/WorldSelect.svelte';
 	import { serverAvailability } from '$lib/stores/online-status';
 	import { getThemeContext } from '$lib/themes/context';
 
@@ -21,6 +22,7 @@
 	$: GuildListRenderer = $theme.components.GuildList;
 </script>
 
+<WorldSelect />
 {#if classic}
 	<svelte:component this={GuildListRenderer} {data} />
 {:else}

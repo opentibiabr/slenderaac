@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { availableFeatureHref, featureMenuHref } from './site-pages';
 import { referenceSiteDestination } from './source-navigation';
-import { worldSorting } from './worlds';
+import { keepWorld, pvpTypeCode, worldSorting } from './worlds';
 
 void test('world overview and detail destinations preserve context and upgrade only obsolete menu entries', () => {
 	assert.equal(
@@ -44,5 +44,29 @@ void test('saved combined world sorting aliases retain both column and direction
 	assert.deepEqual(
 		worldSorting(new URLSearchParams({ sort: 'invalid', order: 'sideways' })),
 		{ sort: 'name', order: 'asc' },
+	);
+});
+
+void test('the chosen world stays in the links of a page', () => {
+	const parameters = new URLSearchParams({ page: '2' });
+	const at = (path: string) =>
+		keepWorld(parameters, new URL(path, 'https://site.example')).toString();
+	assert.equal(at('/highscores?world=Second&page=9'), 'page=2&world=Second');
+	assert.equal(at('/highscores'), 'page=2');
+});
+
+void test('the client receives the code of each world type', () => {
+	assert.deepEqual(
+		(
+			[
+				'expert-pvp',
+				'no-pvp',
+				'pvp-enforced',
+				'pvp',
+				'retro-pvp',
+				'retro-pvp-enforced',
+			] as const
+		).map(pvpTypeCode),
+		[0, 1, 2, 3, 3, 4],
 	);
 });

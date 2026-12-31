@@ -1,9 +1,21 @@
-import type { Guilds } from '@prisma/client';
+import type { Guilds, Prisma, PrismaClient } from '@prisma/client';
 import { redirect } from '@sveltejs/kit';
 import invariant from 'tiny-invariant';
 
-import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
+import { findInWorlds } from '$lib/server/worlds';
+
+/** A guild and the database of its world. */
+export type GuildInWorld = { guild: Guilds; database: PrismaClient };
+
+async function findGuild(
+	where: Prisma.GuildsWhereInput,
+): Promise<GuildInWorld | null> {
+	const found = await findInWorlds((database) =>
+		database.guilds.findFirst({ where }),
+	);
+	return found && { guild: found.value, database: found.world.database };
+}
 
 export async function getGuildWithMinRank({
 	guildName,
@@ -14,21 +26,19 @@ export async function getGuildWithMinRank({
 	accountId: number;
 	minRank: number;
 }) {
-	return prisma.guilds.findFirst({
-		where: {
-			name: guildName,
-			OR: [
-				{
-					guild_membership: {
-						some: {
-							rank: { level: { gte: minRank } },
-							player: { account_id: accountId },
-						},
+	return findGuild({
+		name: guildName,
+		OR: [
+			{
+				guild_membership: {
+					some: {
+						rank: { level: { gte: minRank } },
+						player: { account_id: accountId },
 					},
 				},
-				{ owner: { account_id: accountId } },
-			],
-		},
+			},
+			{ owner: { account_id: accountId } },
+		],
 	});
 }
 
@@ -40,7 +50,7 @@ export async function ensureGuildWithPermission({
 	locals: App.Locals;
 	params: Partial<Record<string, string>>;
 	minRank: number;
-}): Promise<Guilds> {
+}): Promise<GuildInWorld> {
 	requireLogin(locals);
 
 	const guildName = params.name;
@@ -67,11 +77,9 @@ export async function getGuildWithInvitation({
 	guildName: string;
 	accountId: number;
 }) {
-	return prisma.guilds.findFirst({
-		where: {
-			name: guildName,
-			guild_invites: { some: { player: { account_id: accountId } } },
-		},
+	return findGuild({
+		name: guildName,
+		guild_invites: { some: { player: { account_id: accountId } } },
 	});
 }
 
@@ -81,7 +89,7 @@ export async function ensureGuildWithInvitation({
 }: {
 	locals: App.Locals;
 	params: Partial<Record<string, string>>;
-}): Promise<Guilds> {
+}): Promise<GuildInWorld> {
 	requireLogin(locals);
 
 	const guildName = params.name;
@@ -106,12 +114,10 @@ export async function getGuildWithMembership({
 	guildName: string;
 	characterName: string;
 }) {
-	return prisma.guilds.findFirst({
-		where: {
-			name: guildName,
-			guild_membership: {
-				some: { player: { name: characterName } },
-			},
+	return findGuild({
+		name: guildName,
+		guild_membership: {
+			some: { player: { name: characterName } },
 		},
 	});
 }
@@ -124,7 +130,7 @@ export async function ensureGuildWithMembership({
 	locals: App.Locals;
 	params: Partial<Record<string, string>>;
 	characterName: string;
-}): Promise<Guilds> {
+}): Promise<GuildInWorld> {
 	requireLogin(locals);
 
 	const guildName = params.name;
@@ -140,7 +146,7 @@ export async function ensureGuildWithMembership({
 	}
 
 	if (
-		(await prisma.players.count({
+		(await guild.database.players.count({
 			where: { name: characterName, account_id: locals.session.accountId },
 		})) === 1
 	) {
@@ -154,8 +160,11 @@ export async function ensureGuildWithMembership({
 	});
 }
 
-export async function guildLowestRankId(guildId: number) {
-	const ranks = await prisma.guildRanks.findMany({
+export async function guildLowestRankId(
+	guildId: number,
+	database: PrismaClient,
+) {
+	const ranks = await database.guildRanks.findMany({
 		where: { guild_id: guildId },
 		orderBy: [{ level: 'asc' }, { order: 'desc' }],
 	});

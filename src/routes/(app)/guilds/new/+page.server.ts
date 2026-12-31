@@ -2,7 +2,6 @@ import { fail } from '@sveltejs/kit';
 import { redirect } from 'sveltekit-flash-message/server';
 import invariant from 'tiny-invariant';
 
-import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
 import {
 	characterNameValidator,
@@ -10,6 +9,7 @@ import {
 	stringValidator,
 	validate,
 } from '$lib/server/validations';
+import { createWithUniqueName, findInWorlds } from '$lib/server/worlds';
 import { $_ } from '$lib/utils';
 
 import type { Actions, PageServerLoad } from './$types';
@@ -49,24 +49,18 @@ export const actions = {
 		const leaderId = Number(leader);
 		invariant(!Number.isNaN(leaderId), 'Leader must be a number');
 
-		if ((await prisma.guilds.count({ where: { name } })) > 0) {
-			return fail(400, {
-				invalid: true,
-				errors: {
-					name: [$_('guilds.taken')],
-				} as Record<string, string[]>,
-			});
-		}
-
-		const character = await prisma.players.findFirstOrThrow({
-			where: {
-				id: leaderId,
-				account_id: locals.session.accountId,
-				owned_guild: null,
-				guild_membership: null,
-			},
-		});
-		if (!character) {
+		const accountId = locals.session.accountId;
+		const leaderInWorld = await findInWorlds((database) =>
+			database.players.findFirst({
+				where: {
+					id: leaderId,
+					account_id: accountId,
+					owned_guild: null,
+					guild_membership: null,
+				},
+			}),
+		);
+		if (!leaderInWorld) {
 			return fail(400, {
 				invalid: true,
 				errors: {
@@ -75,40 +69,53 @@ export const actions = {
 			});
 		}
 
-		const [guild] = await prisma.$transaction([
-			prisma.guilds.create({
-				data: {
-					name,
-					owner: { connect: { id: character.id } },
-					guild_membership: {
-						create: {
-							player: { connect: { id: character.id } },
-							rank: {
-								create: {
-									name: $_('guilds.rank-leader'),
-									level: 3,
-									guilds: { connect: { name } },
+		const character = leaderInWorld.value;
+		const { database } = leaderInWorld.world;
+		const created = await createWithUniqueName('guilds', name, () =>
+			database.$transaction([
+				database.guilds.create({
+					data: {
+						name,
+						owner: { connect: { id: character.id } },
+						guild_membership: {
+							create: {
+								player: { connect: { id: character.id } },
+								rank: {
+									create: {
+										name: $_('guilds.rank-leader'),
+										level: 3,
+										guilds: { connect: { name } },
+									},
 								},
 							},
 						},
-					},
-					guild_ranks: {
-						createMany: {
-							data: [
-								{ name: $_('guilds.rank-officer'), level: 2 },
-								{ name: $_('guilds.rank-member'), level: 1 },
-							],
+						guild_ranks: {
+							createMany: {
+								data: [
+									{ name: $_('guilds.rank-officer'), level: 2 },
+									{ name: $_('guilds.rank-member'), level: 1 },
+								],
+							},
 						},
-					},
 
-					// I don't know what this is, but it's required
-					creationdata: 0,
-				},
-			}),
-			prisma.guildInvites.deleteMany({
-				where: { player_id: character.id },
-			}),
-		]);
+						// I don't know what this is, but it's required
+						creationdata: 0,
+					},
+				}),
+				database.guildInvites.deleteMany({
+					where: { player_id: character.id },
+				}),
+			]),
+		);
+		if (!created) {
+			return fail(400, {
+				invalid: true,
+				errors: {
+					name: [$_('guilds.taken')],
+				} as Record<string, string[]>,
+			});
+		}
+		const [guild] = created;
 
 		throw redirect(
 			`/guilds/${guild.name}`,

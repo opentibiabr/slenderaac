@@ -35,6 +35,9 @@
 						>{vocationString(character.vocation)}</td
 					></tr>
 				<tr><th scope="row">Level:</th><td>{character.level}</td></tr>
+				{#if character.world}<tr
+						><th scope="row">World:</th><td>{character.world}</td></tr
+					>{/if}
 				<tr
 					><th scope="row">Residence:</th><td
 						>{character.townName ?? 'Unknown'}</td

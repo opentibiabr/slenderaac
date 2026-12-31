@@ -1,13 +1,14 @@
 import { dbToPlayer, PlayerSelectForList } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
+import { requestedWorld } from '$lib/server/worlds';
 
 import type { PageServerLoad } from './$types';
 
 export const load = (async ({ url }) => {
 	const title = 'Guilds';
+	const { database } = await requestedWorld(url);
 	const search = url.searchParams.get('search');
 
-	const guilds = await prisma.guilds.findMany({
+	const guilds = await database.guilds.findMany({
 		where: {
 			name: {
 				...(search ? { contains: search } : {}),

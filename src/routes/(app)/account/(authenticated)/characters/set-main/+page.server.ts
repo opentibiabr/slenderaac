@@ -1,8 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit';
 import invariant from 'tiny-invariant';
 
-import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
+import { findInWorlds, gameWorlds } from '$lib/server/worlds';
 
 import type { Actions, PageServerLoad } from './$types';
 
@@ -19,10 +19,13 @@ export const actions = {
 		invariant(characterName, 'Missing required fields');
 		invariant(typeof characterName === 'string', 'Name must be a string');
 
-		const existingPlayer = await prisma.players.findFirst({
-			where: { name: characterName, account_id: locals.session?.accountId },
-		});
-		if (!existingPlayer) {
+		const accountId = locals.session.accountId;
+		const found = await findInWorlds((database) =>
+			database.players.findFirst({
+				where: { name: characterName, account_id: accountId },
+			}),
+		);
+		if (!found) {
 			return fail(400, {
 				errors: {
 					characterName: ['Character does not exist'],
@@ -30,18 +33,26 @@ export const actions = {
 			});
 		}
 
-		await prisma.$transaction([
-			prisma.players.updateMany({
+		const { value: existingPlayer, world } = found;
+		await world.database.$transaction([
+			world.database.players.updateMany({
 				where: {
-					account_id: locals.session?.accountId,
+					account_id: accountId,
 					id: { not: existingPlayer.id },
 				},
 				data: { is_main: false },
 			}),
-			prisma.players.update({
+			world.database.players.update({
 				where: { id: existingPlayer.id },
 				data: { is_main: true },
 			}),
 		]);
+		for (const other of await gameWorlds()) {
+			if (other.id !== world.id)
+				await other.database.players.updateMany({
+					where: { account_id: accountId, is_main: true },
+					data: { is_main: false },
+				});
+		}
 	},
 } satisfies Actions;

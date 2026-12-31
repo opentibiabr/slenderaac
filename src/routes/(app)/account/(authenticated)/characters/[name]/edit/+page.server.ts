@@ -4,9 +4,9 @@ import { redirect } from 'sveltekit-flash-message/server';
 import invariant from 'tiny-invariant';
 
 import { parsePlayerPronoun } from '$lib/players';
-import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
 import { stringValidator, validate } from '$lib/server/validations';
+import { findInWorlds } from '$lib/server/worlds';
 
 import type { Actions, PageServerLoad } from './$types';
 
@@ -15,16 +15,15 @@ export const load = (async ({ locals, params }) => {
 	const characterName = params.name;
 	invariant(characterName, 'Missing character name');
 
-	const player = await prisma.players.findFirst({
-		where: {
-			name: characterName,
-			account_id: locals.session.accountId,
-			deletion: 0,
-		},
-		select: { name: true, pronoun: true, settings: true },
-	});
-
-	if (!player) throw error(404, 'Character not found');
+	const accountId = locals.session.accountId;
+	const found = await findInWorlds((database) =>
+		database.players.findFirst({
+			where: { name: characterName, account_id: accountId, deletion: 0 },
+			select: { name: true, pronoun: true, settings: true },
+		}),
+	);
+	if (!found) throw error(404, 'Character not found');
+	const player = found.value;
 
 	return {
 		player: {
@@ -70,11 +69,20 @@ export const actions = {
 			show_inventory: showInventory === 'on',
 			comment,
 		};
+		const accountId = locals.session.accountId;
+		const found = await findInWorlds((database) =>
+			database.players.findFirst({
+				where: { name: characterName, account_id: accountId, deletion: 0 },
+				select: { id: true },
+			}),
+		);
+		if (!found)
+			return fail(404, { errors: { global: ['Character not found'] } });
 		try {
-			await prisma.players.update({
+			await found.world.database.players.update({
 				where: {
 					name: characterName,
-					account_id: locals.session.accountId,
+					account_id: accountId,
 					deletion: 0,
 				},
 				data: {

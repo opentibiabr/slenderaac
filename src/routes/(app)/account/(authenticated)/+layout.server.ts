@@ -3,6 +3,7 @@ import { loadAccountRewardStates } from '$lib/server/account-character-status';
 import { dbToPlayer, PlayerSelectForList } from '$lib/server/players';
 import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
+import { readEveryWorld, withWorld } from '$lib/server/worlds';
 import { layoutLoginHref } from '$lib/themes/navigation';
 
 import { FREE_PREMIUM } from '$env/static/private';
@@ -24,22 +25,29 @@ export const load = (async ({ locals, url }) => {
 			coins_transferable: true,
 			is_verified: true,
 			token_secret: true,
-			players: {
-				select: { ...PlayerSelectForList, settings: true },
-			},
 			emailVerification: {
 				select: { new_email: true, current_email: true, expires: true },
 			},
 		},
 	});
 
-	const rewards = await loadAccountRewardStates(
-		account.players.map((player) => player.id),
-	);
-	const characters: AccountCharacter[] = account.players.map((player) => ({
-		...dbToPlayer(player),
-		dailyReward: rewards.get(player.id) ?? 'unknown',
-	}));
+	const accountId = locals.session.accountId;
+	const characters: AccountCharacter[] = (
+		await readEveryWorld(async (database, world) => {
+			const players = await database.players.findMany({
+				where: { account_id: accountId },
+				select: { ...PlayerSelectForList, settings: true },
+			});
+			const rewards = await loadAccountRewardStates(
+				players.map((player) => player.id),
+				database,
+			);
+			return players.map((player) => ({
+				...withWorld(dbToPlayer(player), world),
+				dailyReward: rewards.get(player.id) ?? ('unknown' as const),
+			}));
+		})
+	).flatMap(({ value }) => value);
 	const now = Math.trunc(Date.now() / 1000);
 	const premiumGranted = FREE_PREMIUM === 'true';
 	const pendingEmail = account.emailVerification;

@@ -86,6 +86,12 @@
 					</dd>
 				</div>
 			{/if}
+			{#if character.world}
+				<div class="data-row">
+					<dt>World</dt>
+					<dd>{character.world}</dd>
+				</div>
+			{/if}
 			<div class="data-row">
 				<dt>{$_('residence')}</dt>
 				<dd>{character.townName ?? 'Unknown'}</dd>

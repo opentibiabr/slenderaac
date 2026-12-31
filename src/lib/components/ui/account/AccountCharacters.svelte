@@ -93,7 +93,8 @@
 									</span>
 									<span class="text-xs">
 										{vocationString(character.vocation)} &dash; {$_('level')}
-										{character.level}
+										{character.level}{#if character.world}
+											&dash; {character.world}{/if}
 									</span>
 								</div>
 							</td>

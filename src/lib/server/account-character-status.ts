@@ -1,3 +1,5 @@
+import type { PrismaClient } from '@prisma/client';
+
 import type { DailyRewardState } from '$lib/accounts';
 import { errorCode, log } from '$lib/server/logging';
 import { prisma } from '$lib/server/prisma';
@@ -19,24 +21,27 @@ export function dailyRewardState(
 		: 'uncollected';
 }
 
-export async function loadAccountRewardStates(playerIds: number[]) {
+export async function loadAccountRewardStates(
+	playerIds: number[],
+	database: PrismaClient = prisma,
+) {
 	const states = new Map<number, DailyRewardState>();
 	if (!playerIds.length) return states;
 	try {
-		const cycle = await prisma.globalStorage.findUnique({
+		const cycle = await database.globalStorage.findUnique({
 			where: { key: lastServerSaveKey },
 			select: { value: true },
 		});
 		const serverSave = Number(cycle?.value);
 		if (dailyRewardState(serverSave) === 'unknown') return states;
 		const [claims, history] = await Promise.all([
-			prisma.playerStorage.findMany({
+			database.playerStorage.findMany({
 				where: { player_id: { in: playerIds }, key: rewardClaimKey },
 				select: { player_id: true, value: true },
 			}),
 			// Canary records this claim message before the next character save.
 			// Other history events (such as streak resets) are not collections.
-			prisma.dailyRewardHistory.groupBy({
+			database.dailyRewardHistory.groupBy({
 				by: ['player_id'],
 				where: {
 					player_id: { in: playerIds },

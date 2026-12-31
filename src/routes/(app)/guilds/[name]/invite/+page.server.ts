@@ -2,12 +2,11 @@ import { type Actions, fail } from '@sveltejs/kit';
 
 import { ensureGuildWithPermission } from '$lib/server/guilds';
 import { PlayerSelectForList } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
 import { $_ } from '$lib/utils';
 
 export const actions = {
 	invite: async ({ locals, request, params }) => {
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 2,
@@ -19,7 +18,7 @@ export const actions = {
 			return fail(400, { errors: { global: [$_('characters-invalid-name')] } });
 		}
 
-		const player = await prisma.players.findFirst({
+		const player = await database.players.findFirst({
 			where: { name: playerName, deletion: 0 },
 			select: PlayerSelectForList,
 		});
@@ -44,7 +43,7 @@ export const actions = {
 			});
 		}
 
-		await prisma.guildInvites.create({
+		await database.guildInvites.create({
 			data: {
 				date: Math.trunc(Date.now() / 1000),
 				guild_id: guild.id,
@@ -55,7 +54,7 @@ export const actions = {
 		return {};
 	},
 	uninvite: async ({ locals, request, params }) => {
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 2,
@@ -67,7 +66,7 @@ export const actions = {
 			return fail(400, { errors: { global: [$_('characters-invalid-name')] } });
 		}
 
-		const player = await prisma.players.findFirst({
+		const player = await database.players.findFirst({
 			where: { name: playerName, deletion: 0 },
 			select: PlayerSelectForList,
 		});
@@ -82,7 +81,7 @@ export const actions = {
 			});
 		}
 
-		await prisma.guildInvites.deleteMany({
+		await database.guildInvites.deleteMany({
 			where: {
 				guild_id: guild.id,
 				player_id: player.id,

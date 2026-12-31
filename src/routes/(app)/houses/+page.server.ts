@@ -3,15 +3,17 @@ import { error } from '@sveltejs/kit';
 import { houseFilters, selectHouses } from '$lib/houses';
 import { loadHouses } from '$lib/server/houses';
 import { loadThemeAssetMetadata } from '$lib/server/theme-assets/manifest';
-import { serverName } from '$lib/server/worlds';
+import { gameWorlds, mainWorld, worldByName } from '$lib/server/worlds';
 
 import type { PageServerLoad } from './$types';
 
 export const load = (async ({ url }) => {
-	const [houses, world] = await Promise.all([loadHouses(), serverName()]);
 	const selectedWorld = url.searchParams.get('world');
-	if (selectedWorld && selectedWorld.toLowerCase() !== world.toLowerCase())
-		throw error(404, 'World not found');
+	const world = selectedWorld
+		? await worldByName(selectedWorld)
+		: await mainWorld();
+	if (!world) throw error(404, 'World not found');
+	const houses = await loadHouses(world.database);
 	const towns = [...new Set(houses.map((house) => house.town))].sort((a, b) =>
 		a.localeCompare(b, 'en'),
 	);
@@ -29,7 +31,8 @@ export const load = (async ({ url }) => {
 		: undefined;
 	return {
 		title: 'Houses',
-		world,
+		world: world.name,
+		worlds: (await gameWorlds()).map(({ name }) => name),
 		towns,
 		filters,
 		searched: Boolean(selectedWorld),

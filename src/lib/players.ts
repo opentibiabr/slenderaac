@@ -31,6 +31,8 @@ export type Player = {
 	deletion: Date | null;
 	isMain: boolean;
 	townName: string | null;
+	/** The name of its world, only when the site has several. */
+	world?: string;
 	lastLogin: Date | null;
 
 	guild?: GuildMembership | null;

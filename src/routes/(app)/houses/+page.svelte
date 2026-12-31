@@ -148,8 +148,10 @@
 								id="house-world"
 								name="world"
 								class:select={!classic}
-								><option value={data.world} selected>{data.world}</option
-								></select>
+								>{#each data.worlds as name}<option
+										value={name}
+										selected={name === data.world}>{name}</option
+									>{/each}</select>
 						</div>
 					</TableSurface>
 					<TableSurface assets={$page.data.themeAssets} width="100%">
