@@ -306,6 +306,7 @@
   "guilds-ranks-new": "(a member)",
   "remove": "Remove",
   "guilds-ranks-delete-last": "Cannot remove the last remaining rank",
+  "guilds-leader-demotion": "Only the owner of the guild can demote a leader",
   "guilds-ranks-not-found": "Rank not found",
   "guilds-ranks-delete-promotion": "No ranks of the same level or lower available to move players to",
   "saved": "Saved",

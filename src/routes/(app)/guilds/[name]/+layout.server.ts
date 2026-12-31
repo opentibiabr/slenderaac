@@ -55,11 +55,14 @@ export const load = (async ({ locals, params }) => {
 		? -1
 		: guild.owner.account_id === accountId
 			? 4
-			: (guild.guild_ranks.find((rank) =>
-					rank.guild_membership.some(
-						(membership) => membership.player.account_id === accountId,
-					),
-				)?.level ?? -1);
+			: Math.min(
+					guild.guild_ranks.find((rank) =>
+						rank.guild_membership.some(
+							(membership) => membership.player.account_id === accountId,
+						),
+					)?.level ?? -1,
+					3,
+				);
 
 	const amInvited =
 		Boolean(accountId) &&

@@ -1,6 +1,6 @@
 import { type Actions, fail } from '@sveltejs/kit';
 
-import { ensureGuildWithMembership } from '$lib/server/guilds';
+import { ensureGuildMemberRemoval, withGuildLock } from '$lib/server/guilds';
 import { $_ } from '$lib/utils';
 
 export const actions = {
@@ -11,17 +11,17 @@ export const actions = {
 			return fail(400, { errors: { global: [$_('characters-invalid-name')] } });
 		}
 
-		const { guild, database } = await ensureGuildWithMembership({
-			locals,
-			params,
-			characterName: playerName,
-		});
+		await withGuildLock({ locals, params }, async (tx) => {
+			const { guildId, playerId } = await ensureGuildMemberRemoval({
+				locals,
+				params,
+				characterName: playerName,
+				client: tx,
+			});
 
-		await database.guildMembership.deleteMany({
-			where: {
-				guild_id: guild.id,
-				player: { name: playerName },
-			},
+			await tx.guildMembership.deleteMany({
+				where: { guild_id: guildId, player_id: playerId },
+			});
 		});
 
 		return {};
