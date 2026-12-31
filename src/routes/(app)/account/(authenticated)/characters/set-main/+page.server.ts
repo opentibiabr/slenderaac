@@ -34,6 +34,14 @@ export const actions = {
 		}
 
 		const { value: existingPlayer, world } = found;
+		// Before the change, so a world that does not answer leaves one main character.
+		for (const other of await gameWorlds()) {
+			if (other.id !== world.id)
+				await other.database.players.updateMany({
+					where: { account_id: accountId, is_main: true },
+					data: { is_main: false },
+				});
+		}
 		await world.database.$transaction([
 			world.database.players.updateMany({
 				where: {
@@ -47,12 +55,5 @@ export const actions = {
 				data: { is_main: true },
 			}),
 		]);
-		for (const other of await gameWorlds()) {
-			if (other.id !== world.id)
-				await other.database.players.updateMany({
-					where: { account_id: accountId, is_main: true },
-					data: { is_main: false },
-				});
-		}
 	},
 } satisfies Actions;

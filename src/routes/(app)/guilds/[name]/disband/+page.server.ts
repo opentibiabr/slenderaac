@@ -22,7 +22,7 @@ export const load = (async ({ locals, params }) => {
 export const actions = {
 	default: async (event) => {
 		const { locals, request, params } = event;
-		const { guild, database } = await ensureGuildWithPermission({
+		const { guild, database, world } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 4,
@@ -49,7 +49,9 @@ export const actions = {
 		await database.guilds.delete({ where: { id: guild.id } });
 
 		throw redirect(
-			'/guilds',
+			world.id === 0
+				? '/guilds'
+				: `/guilds?world=${encodeURIComponent(world.name)}`,
 			{
 				type: 'success',
 				message: $_('guilds.disband-success', { values: { name: guild.name } }),

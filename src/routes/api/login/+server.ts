@@ -18,13 +18,18 @@ import {
 	comparePassword,
 	migrateAuthenticatedPassword,
 } from '$lib/server/utils';
-import { readEveryWorld } from '$lib/server/worlds';
+import {
+	hasSeveralWorlds,
+	publicWorld,
+	readEveryWorld,
+} from '$lib/server/worlds';
 import { pvpTypeCode } from '$lib/worlds';
 
 import {
 	DEPRECATED_USE_SHA1_PASSWORDS,
 	FREE_PREMIUM,
 	GAME_SESSION_EXPIRATION_TIME,
+	PVP_TYPE,
 } from '$env/static/private';
 
 import type { RequestHandler } from './$types';
@@ -260,6 +265,14 @@ async function handleLogin(
 			},
 		}),
 	);
+	// With several worlds, the codes are the ones that the login server sends.
+	const pvpTypes = hasSeveralWorlds
+		? await Promise.all(
+				worlds.map(async ({ world }) =>
+					pvpTypeCode((await publicWorld(world)).pvpType ?? 'no-pvp'),
+				),
+			)
+		: [['pvp', 'no-pvp', 'pvp-enforced'].indexOf(PVP_TYPE)];
 	const now = Math.trunc(Date.now() / 1000);
 
 	return {
@@ -278,7 +291,7 @@ async function handleLogin(
 		},
 		playdata: {
 			worlds: worlds.map(
-				({ world }): LoginWorld => ({
+				({ world }, index): LoginWorld => ({
 					id: world.id,
 					name: world.name,
 					externaladdress: world.address,
@@ -290,10 +303,7 @@ async function handleLogin(
 					previewstate: 0,
 					location: world.id === 0 ? 'USA' : (world.location ?? ''),
 					anticheatprotection: false,
-					pvptype:
-						world.id === 0 && world.pvpType === 'pvp'
-							? 0
-							: pvpTypeCode(world.pvpType ?? 'no-pvp'),
+					pvptype: pvpTypes[index],
 					restrictedstore: false,
 				}),
 			),

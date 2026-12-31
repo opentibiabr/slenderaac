@@ -8,6 +8,7 @@ import {
 	newInitialEmailVerification,
 	sendEmailVerificationLinks,
 } from '$lib/server/email-verification';
+import { errorCode, log } from '$lib/server/logging';
 import { generateCharacterInput } from '$lib/server/players';
 import { prisma } from '$lib/server/prisma';
 import { getAvailableTowns } from '$lib/server/towns';
@@ -146,7 +147,15 @@ export const actions = {
 					});
 				} catch (cause) {
 					// Two databases have no common transaction, so take the account back.
-					await prisma.accounts.delete({ where: { id: newAccount.id } });
+					await prisma.accounts
+						.delete({ where: { id: newAccount.id } })
+						.catch((error: unknown) =>
+							log(
+								'error',
+								'worlds',
+								`Account ${newAccount.id} was left without a character code=${errorCode(error)}`,
+							),
+						);
 					throw cause;
 				}
 				return newAccount;

@@ -19,7 +19,7 @@ function positiveInteger(value: string | null, fallback: number) {
 
 export const load = (async ({ url }) => {
 	const selectedWorld = await requestedWorld(url);
-	const world = publicWorld(selectedWorld);
+	const world = await publicWorld(selectedWorld);
 	const { database } = selectedWorld;
 	const skillParam = url.searchParams.get('skill');
 	const skill =

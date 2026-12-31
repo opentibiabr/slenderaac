@@ -49,12 +49,18 @@ every world. An invalid file stops the website with the reason.
 - The worlds page lists all of them.
 - The account page, the character search and the client login have the characters
   of every world. A character is created in the world chosen on the page.
-- The name of a character or a guild is used once across the worlds.
-- News, polls, shop, support and the library belong to the main world. The
-  author of a news article is a character of the main world.
+- A character or a guild created on the website has a name that no other world
+  uses. Rename the ones that already repeat, or the page of that name shows the
+  one of the main world.
+- News, polls, shop, support, the library and the boosted creatures belong to the
+  main world, and so does the short ranking beside the pages. The author of a
+  news article is a character of the main world.
+- The descriptions of the houses come from the imported data of the main world,
+  so a world with another map shows its houses without the right details.
 
 When the database of an additional world does not answer, lists leave it out and
-the log says so. The pages of that world show an error until it returns.
+the log says so. The pages of that world show an error until it returns, and no
+character or guild can be created, because the name cannot be checked there.
 
 ## Update the website
 

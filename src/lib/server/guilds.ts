@@ -3,10 +3,14 @@ import { redirect } from '@sveltejs/kit';
 import invariant from 'tiny-invariant';
 
 import { requireLogin } from '$lib/server/session';
-import { findInWorlds } from '$lib/server/worlds';
+import { findInWorlds, type World } from '$lib/server/worlds';
 
 /** A guild and the database of its world. */
-export type GuildInWorld = { guild: Guilds; database: PrismaClient };
+export type GuildInWorld = {
+	guild: Guilds;
+	world: World;
+	database: PrismaClient;
+};
 
 async function findGuild(
 	where: Prisma.GuildsWhereInput,
@@ -14,7 +18,13 @@ async function findGuild(
 	const found = await findInWorlds((database) =>
 		database.guilds.findFirst({ where }),
 	);
-	return found && { guild: found.value, database: found.world.database };
+	return (
+		found && {
+			guild: found.value,
+			world: found.world,
+			database: found.world.database,
+		}
+	);
 }
 
 export async function getGuildWithMinRank({

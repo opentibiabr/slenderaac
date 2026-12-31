@@ -35,17 +35,20 @@ const additionalWorlds: World[] = loadWorlds(env.WORLDS_FILE, {
 
 export const hasSeveralWorlds = additionalWorlds.length > 0;
 
+/**
+ * Holds the lock of createWithUniqueName. Its one connection is apart from the
+ * others, so whoever waits for the lock does not take what the holder needs.
+ * Prisma connects at the first use, which a site with one world never has.
+ */
+const nameLock = openDatabase(databaseConfiguration.database, 1);
+const NAME_LOCK = 'slender_world_names';
+
 export async function serverName(): Promise<string> {
 	return env.SERVER_NAME?.trim() || (await loadWorldConfig()).name || 'Server';
 }
 
 export async function mainWorld(): Promise<World> {
-	const imported = await loadWorldConfig();
 	return {
-		...parseWorldConfig({
-			...imported,
-			...(env.PVP_TYPE?.trim() ? { pvpType: env.PVP_TYPE.trim() } : {}),
-		}),
 		id: 0,
 		name: await serverName(),
 		address: SERVER_ADDRESS,
@@ -59,13 +62,24 @@ export async function gameWorlds(): Promise<World[]> {
 	return [await mainWorld(), ...additionalWorlds];
 }
 
-/** What a page may show of a world. Never send the world itself, it has the database. */
-export function publicWorld({
-	name,
-	location,
-	pvpType,
-	maxPlayers,
-}: World): WorldConfig & { name: string } {
+/**
+ * What a page may show of a world. Never send the world itself, it has the
+ * database. The details of the main one come from the imported server data, so
+ * only a page that shows them depends on that file.
+ */
+export async function publicWorld(
+	world: World,
+): Promise<WorldConfig & { name: string }> {
+	const { name, location, pvpType, maxPlayers } =
+		world.id === 0
+			? {
+					...parseWorldConfig({
+						...(await loadWorldConfig()),
+						...(env.PVP_TYPE?.trim() ? { pvpType: env.PVP_TYPE.trim() } : {}),
+					}),
+					name: world.name,
+				}
+			: world;
 	return { name, location, pvpType, maxPlayers };
 }
 
@@ -100,17 +114,34 @@ export async function requestedWorld(url: URL): Promise<World> {
 	return world;
 }
 
+function logUnavailable(world: World, cause: unknown) {
+	log(
+		'error',
+		'worlds',
+		`The database of world ${world.id} is unavailable code=${errorCode(cause)}`,
+	);
+}
+
 /**
  * Looks for something that only one world has, such as a character or a guild:
- * their names do not repeat between worlds.
+ * their names do not repeat between worlds. When nothing is found and a world
+ * did not answer, this fails, because the answer is not known.
  */
 export async function findInWorlds<T>(
 	find: (database: PrismaClient, world: World) => Promise<T | null>,
 ): Promise<{ world: World; value: T } | null> {
+	let failure: { cause: unknown } | undefined;
 	for (const world of await gameWorlds()) {
-		const value = await find(world.database, world);
-		if (value !== null) return { world, value };
+		try {
+			const value = await find(world.database, world);
+			if (value !== null) return { world, value };
+		} catch (cause) {
+			if (world.id === 0) throw cause;
+			logUnavailable(world, cause);
+			failure = { cause };
+		}
 	}
+	if (failure) throw failure.cause;
 	return null;
 }
 
@@ -127,11 +158,7 @@ export async function readEveryWorld<T>(
 				return [{ world, value: await read(world.database, world) }];
 			} catch (cause) {
 				if (world.id === 0) throw cause;
-				log(
-					'error',
-					'worlds',
-					`The database of world ${world.id} is unavailable code=${errorCode(cause)}`,
-				);
+				logUnavailable(world, cause);
 				return [];
 			}
 		}),
@@ -157,18 +184,15 @@ export async function createWithUniqueName<T>(
 		)) !== null;
 	if (!hasSeveralWorlds) return (await isTaken()) ? null : create();
 
-	return prisma.$transaction(
+	// The end of the transaction frees the row, also when the process stops.
+	return nameLock.$transaction(
 		async (tx) => {
-			const [lock] = await tx.$queryRaw<{ locked: bigint | null }[]>`
-				SELECT GET_LOCK(CONCAT('slender_', ${kind}), 5) AS locked`;
-			if (Number(lock.locked) !== 1)
-				throw new Error('The names are busy. Try again.');
-			try {
-				return (await isTaken()) ? null : await create();
-			} finally {
-				await tx.$queryRaw`SELECT RELEASE_LOCK(CONCAT('slender_', ${kind}))`;
-			}
+			await tx.$executeRaw`
+				INSERT IGNORE INTO server_config (config, value) VALUES (${NAME_LOCK}, '')`;
+			await tx.$queryRaw`
+				SELECT value FROM server_config WHERE config = ${NAME_LOCK} FOR UPDATE`;
+			return (await isTaken()) ? null : create();
 		},
-		{ timeout: 15_000 },
+		{ maxWait: 10_000, timeout: 20_000 },
 	);
 }

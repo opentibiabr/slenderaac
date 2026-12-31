@@ -24,8 +24,13 @@ export const prisma = new PrismaClient({
 });
 
 /** Another database of the same server, with the same user and options. */
-export function openDatabase(database: string): PrismaClient {
+export function openDatabase(
+	database: string,
+	connections?: number,
+): PrismaClient {
 	const url = new URL(databaseConfiguration.url);
 	url.pathname = `/${encodeURIComponent(database)}`;
+	if (connections)
+		url.searchParams.set('connection_limit', String(connections));
 	return new PrismaClient({ datasourceUrl: url.href });
 }

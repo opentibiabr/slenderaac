@@ -25,7 +25,7 @@ async function worldStatus(world: World) {
 		serverReachable(world.address, world.port),
 	]);
 	return {
-		...publicWorld(world),
+		...(await publicWorld(world)),
 		online,
 		onlineCount,
 		onlineRecord: onlineRecord(record?.value),

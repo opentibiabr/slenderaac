@@ -3,6 +3,7 @@ import { fail } from '@sveltejs/kit';
 import { redirect } from 'sveltekit-flash-message/server';
 import invariant from 'tiny-invariant';
 
+import { errorCode, log } from '$lib/server/logging';
 import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
 import { comparePassword } from '$lib/server/utils';
@@ -110,7 +111,16 @@ export const actions = {
 
 		await world.database.$transaction(ops);
 		// A transaction covers one world only.
-		await nextMain;
+		try {
+			await nextMain;
+		} catch (cause) {
+			// The character is already scheduled. The player can choose another main one.
+			log(
+				'error',
+				'worlds',
+				`Could not set the next main character code=${errorCode(cause)}`,
+			);
+		}
 
 		throw redirect(
 			'/account',
