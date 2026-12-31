@@ -14,12 +14,14 @@ export async function getGuildWithMinRank({
 	guildName,
 	accountId,
 	minRank,
+	client = prisma,
 }: {
 	guildName: string;
 	accountId: number;
 	minRank: number;
+	client?: Prisma.TransactionClient;
 }) {
-	return prisma.guilds.findFirst({
+	return client.guilds.findFirst({
 		where: {
 			name: guildName,
 			OR: [
@@ -46,10 +48,12 @@ export async function ensureGuildWithPermission({
 	locals,
 	params,
 	minRank,
+	client,
 }: {
 	locals: App.Locals;
 	params: Partial<Record<string, string>>;
 	minRank: number;
+	client?: Prisma.TransactionClient;
 }): Promise<Guilds> {
 	requireLogin(locals);
 
@@ -61,6 +65,7 @@ export async function ensureGuildWithPermission({
 		guildName,
 		accountId: locals.session.accountId,
 		minRank,
+		client,
 	});
 
 	if (!guild) {
@@ -110,14 +115,17 @@ export async function ensureGuildWithInvitation({
 }
 
 // The guild, if the account of the session may remove this character from it.
+// Call it inside withGuildLock, with its client.
 export async function ensureGuildMemberRemoval({
 	locals,
 	params,
 	characterName,
+	client,
 }: {
 	locals: App.Locals;
 	params: Partial<Record<string, string>>;
 	characterName: string;
+	client: Prisma.TransactionClient;
 }) {
 	requireLogin(locals);
 
@@ -125,7 +133,7 @@ export async function ensureGuildMemberRemoval({
 	invariant(typeof guildName === 'string', 'guildName is not a string');
 	const { accountId } = locals.session;
 
-	const guild = await prisma.guilds.findFirst({
+	const guild = await client.guilds.findFirst({
 		where: { name: guildName },
 		select: {
 			id: true,
@@ -171,19 +179,40 @@ export async function ensureGuildMemberRemoval({
 	return { guildId: guild.id, playerId: target.player_id };
 }
 
-// Runs the changes of members and ranks of a guild one after the other, so what
-// one of them checks is still true when it writes.
+// Runs the changes of members, ranks and owner of a guild one after the other,
+// so what one of them checks with this client is still true when it writes.
 export async function withGuildLock<T>(
-	guildId: number,
+	{
+		locals,
+		params,
+	}: { locals: App.Locals; params: Partial<Record<string, string>> },
 	run: (tx: Prisma.TransactionClient) => Promise<T>,
 ) {
+	requireLogin(locals);
+
+	const guildName = params.name;
+	invariant(typeof guildName === 'string', 'guildName is not a string');
+
 	return prisma.$transaction(
 		async (tx) => {
-			await tx.$queryRaw`SELECT id FROM guilds WHERE id = ${guildId} FOR UPDATE`;
+			await tx.$queryRaw`SELECT id FROM guilds WHERE name = ${guildName} FOR UPDATE`;
 			return run(tx);
 		},
 		// a big guild saves hundreds of members, one by one
 		{ timeout: 30_000 },
+	);
+}
+
+// The same, only for an account that still has this rank when its turn comes.
+export async function changeGuild<T>(
+	access: Pick<
+		Parameters<typeof ensureGuildWithPermission>[0],
+		'locals' | 'params' | 'minRank'
+	>,
+	run: (tx: Prisma.TransactionClient, guild: Guilds) => Promise<T>,
+) {
+	return withGuildLock(access, async (tx) =>
+		run(tx, await ensureGuildWithPermission({ ...access, client: tx })),
 	);
 }
 

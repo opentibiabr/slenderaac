@@ -3,9 +3,9 @@ import { setFlash } from 'sveltekit-flash-message/server';
 
 import { GUILD_LEADER_LEVEL, GUILD_RANK_LEVELS } from '$lib/guilds';
 import {
+	changeGuild,
 	ensureGuildWithPermission,
 	leadersToKeep,
-	withGuildLock,
 } from '$lib/server/guilds';
 import { prisma } from '$lib/server/prisma';
 import {
@@ -76,12 +76,6 @@ export const actions = {
 
 	saveMembers: async (event) => {
 		const { request, locals, params } = event;
-		const guild = await ensureGuildWithPermission({
-			locals,
-			params,
-			minRank: 3,
-		});
-
 		const memberData: Record<number, { nick: string; rank: number }> = {};
 
 		const data = await request.formData();
@@ -110,52 +104,55 @@ export const actions = {
 			return refused(400, $_('validations.number'));
 		}
 
-		const refusal = await withGuildLock(guild.id, async (tx) => {
-			const guildRanks = await tx.guildRanks.findMany({
-				where: { guild_id: guild.id },
-				select: { id: true, level: true },
-			});
-			if (
-				Object.values(memberData).some(
-					({ rank }) =>
-						rank !== undefined && !guildRanks.some(({ id }) => id === rank),
-				)
-			) {
-				return fail(400, {
-					invalid: true,
-					errors: { global: [$_('guilds-ranks-not-found')] } as Record<
-						string,
-						string[]
-					>,
+		const refusal = await changeGuild(
+			{ locals, params, minRank: 3 },
+			async (tx, guild) => {
+				const guildRanks = await tx.guildRanks.findMany({
+					where: { guild_id: guild.id },
+					select: { id: true, level: true },
 				});
-			}
+				if (
+					Object.values(memberData).some(
+						({ rank }) =>
+							rank !== undefined && !guildRanks.some(({ id }) => id === rank),
+					)
+				) {
+					return fail(400, {
+						invalid: true,
+						errors: { global: [$_('guilds-ranks-not-found')] } as Record<
+							string,
+							string[]
+						>,
+					});
+				}
 
-			const leaders = await leadersToKeep(tx, guild.id, locals);
-			if (
-				leaders.some(({ player_id }) => {
-					const rank = guildRanks.find(
-						({ id }) => id === memberData[player_id]?.rank,
-					);
-					return rank && rank.level < GUILD_LEADER_LEVEL;
-				})
-			) {
-				return demotionRefused();
-			}
+				const leaders = await leadersToKeep(tx, guild.id, locals);
+				if (
+					leaders.some(({ player_id }) => {
+						const rank = guildRanks.find(
+							({ id }) => id === memberData[player_id]?.rank,
+						);
+						return rank && rank.level < GUILD_LEADER_LEVEL;
+					})
+				) {
+					return demotionRefused();
+				}
 
-			for (const memberId of Object.keys(memberData)) {
-				const member = memberData[Number(memberId)];
-				await tx.guildMembership.updateMany({
-					where: {
-						guild_id: guild.id,
-						player_id: Number(memberId),
-					},
-					data: {
-						nick: member.nick,
-						rank_id: member.rank,
-					},
-				});
-			}
-		});
+				for (const memberId of Object.keys(memberData)) {
+					const member = memberData[Number(memberId)];
+					await tx.guildMembership.updateMany({
+						where: {
+							guild_id: guild.id,
+							player_id: Number(memberId),
+						},
+						data: {
+							nick: member.nick,
+							rank_id: member.rank,
+						},
+					});
+				}
+			},
+		);
 		if (refusal) return refusal;
 
 		setFlash({ type: 'success', message: $_('guilds.members-saved') }, event);
@@ -163,12 +160,6 @@ export const actions = {
 
 	saveRanks: async (event) => {
 		const { request, locals, params } = event;
-		const guild = await ensureGuildWithPermission({
-			locals,
-			params,
-			minRank: 3,
-		});
-
 		const rankData: Record<
 			number,
 			{ name: string; level: number; order: number }
@@ -212,25 +203,28 @@ export const actions = {
 			});
 		}
 
-		const refusal = await withGuildLock(guild.id, async (tx) => {
-			const leaders = await leadersToKeep(tx, guild.id, locals);
-			if (
-				leaders.some(
-					({ rank_id }) => rankData[rank_id]?.level < GUILD_LEADER_LEVEL,
-				)
-			) {
-				return demotionRefused();
-			}
+		const refusal = await changeGuild(
+			{ locals, params, minRank: 3 },
+			async (tx, guild) => {
+				const leaders = await leadersToKeep(tx, guild.id, locals);
+				if (
+					leaders.some(
+						({ rank_id }) => rankData[rank_id]?.level < GUILD_LEADER_LEVEL,
+					)
+				) {
+					return demotionRefused();
+				}
 
-			for (const rankId of Object.keys(rankData)) {
-				// only the fields of the form: never the id or the guild of the rank
-				const { name, level, order } = rankData[Number(rankId)];
-				await tx.guildRanks.updateMany({
-					where: { id: Number(rankId), guild_id: guild.id },
-					data: { name, level, order },
-				});
-			}
-		});
+				for (const rankId of Object.keys(rankData)) {
+					// only the fields of the form: never the id or the guild of the rank
+					const { name, level, order } = rankData[Number(rankId)];
+					await tx.guildRanks.updateMany({
+						where: { id: Number(rankId), guild_id: guild.id },
+						data: { name, level, order },
+					});
+				}
+			},
+		);
 		if (refusal) return refusal;
 
 		setFlash({ type: 'success', message: $_('guilds.ranks-saved') }, event);
@@ -258,18 +252,12 @@ export const actions = {
 	},
 
 	deleteRank: async ({ url, locals, params }) => {
-		const guild = await ensureGuildWithPermission({
-			locals,
-			params,
-			minRank: 3,
-		});
-
 		const rankId = Number(url.searchParams.get('rankId'));
 		if (!isId(rankId)) {
 			return refused(404, $_('guilds-ranks-not-found'));
 		}
 
-		return withGuildLock(guild.id, async (tx) => {
+		return changeGuild({ locals, params, minRank: 3 }, async (tx, guild) => {
 			const rank = await tx.guildRanks.findFirst({
 				where: { id: rankId, guild_id: guild.id },
 			});
