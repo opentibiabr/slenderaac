@@ -187,11 +187,14 @@ export async function createWithUniqueName<T>(
 	// The end of the transaction frees the row, also when the process stops.
 	return nameLock.$transaction(
 		async (tx) => {
+			// One statement: a shared lock first, as INSERT IGNORE takes, could deadlock.
 			await tx.$executeRaw`
-				INSERT IGNORE INTO server_config (config, value) VALUES (${NAME_LOCK}, '')`;
-			await tx.$queryRaw`
-				SELECT value FROM server_config WHERE config = ${NAME_LOCK} FOR UPDATE`;
-			return (await isTaken()) ? null : create();
+				INSERT INTO server_config (config, value) VALUES (${NAME_LOCK}, '')
+				ON DUPLICATE KEY UPDATE value = value`;
+			if (await isTaken()) return null;
+			// Fails when the transaction ran out of time, and with it the lock.
+			await tx.$queryRaw`SELECT 1`;
+			return create();
 		},
 		{ maxWait: 10_000, timeout: 20_000 },
 	);

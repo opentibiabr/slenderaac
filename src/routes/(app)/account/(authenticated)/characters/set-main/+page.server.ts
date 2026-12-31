@@ -34,7 +34,7 @@ export const actions = {
 		}
 
 		const { value: existingPlayer, world } = found;
-		// Before the change, so a world that does not answer leaves one main character.
+		// Before the change, so a world that does not answer never leaves two main characters.
 		for (const other of await gameWorlds()) {
 			if (other.id !== world.id)
 				await other.database.players.updateMany({

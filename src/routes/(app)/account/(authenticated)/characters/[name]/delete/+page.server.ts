@@ -95,9 +95,21 @@ export const actions = {
 		if (existingPlayer.is_main) {
 			const other = await findInWorlds((database) =>
 				database.players.findFirst({
-					where: { account_id: accountId, is_main: false, deletion: 0 },
+					where: {
+						account_id: accountId,
+						id: { not: existingPlayer.id },
+						is_main: false,
+						deletion: 0,
+					},
 				}),
-			);
+			).catch((cause: unknown) => {
+				log(
+					'error',
+					'worlds',
+					`Could not look for the next main character code=${errorCode(cause)}`,
+				);
+				return null;
+			});
 			if (other) {
 				ops.push(
 					other.world.database.players.update({
