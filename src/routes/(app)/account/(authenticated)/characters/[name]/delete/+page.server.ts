@@ -107,27 +107,30 @@ function findCharacter(accountId: number, name: string, world: string | null) {
 
 /** The character that becomes the main one, unless the account still has one. */
 async function findNextMain(accountId: number, deletedId: number) {
-	const find = (isMain: boolean) =>
-		findInWorlds((database) =>
-			database.players.findFirst({
-				where: {
-					account_id: accountId,
-					id: { not: deletedId },
-					is_main: isMain,
-					deletion: 0,
-				},
-			}),
-		);
-	try {
-		return (await find(true)) ? null : await find(false);
-	} catch (cause) {
-		log(
-			'error',
-			'worlds',
-			`Could not look for the next main character code=${errorCode(cause)}`,
-		);
-		return null;
-	}
+	// Each search fails alone: a world that does not answer must not leave the
+	// account without a main character. Two of them can be repaired on its page.
+	const find = async (isMain: boolean) => {
+		try {
+			return await findInWorlds((database) =>
+				database.players.findFirst({
+					where: {
+						account_id: accountId,
+						id: { not: deletedId },
+						is_main: isMain,
+						deletion: 0,
+					},
+				}),
+			);
+		} catch (cause) {
+			log(
+				'error',
+				'worlds',
+				`Could not look for the next main character code=${errorCode(cause)}`,
+			);
+			return null;
+		}
+	};
+	return (await find(true)) ? null : find(false);
 }
 
 async function scheduleDeletion(

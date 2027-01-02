@@ -14,7 +14,7 @@ const ACCOUNT = 1;
 type Action = (event: unknown) => Promise<unknown>;
 
 /** The game server copies the gods of the main world, with the same names. */
-function setup(several = true) {
+function setup(several = true, silentWorld = false) {
 	const changed: string[] = [];
 	const database = (world: string, id: number) => {
 		const tx = {
@@ -22,10 +22,21 @@ function setup(several = true) {
 			$queryRaw: () => Promise.resolve([]),
 			accounts: { findFirst: () => Promise.resolve({ password: '' }) },
 			players: {
-				findFirst: ({ where }: { where: { name?: string } }) =>
-					Promise.resolve(
-						where.name === GOD ? { id, name: GOD, is_main: false } : null,
-					),
+				findFirst: ({
+					where,
+				}: {
+					where: { name?: string; is_main?: boolean };
+				}) => {
+					if (world === 'Silent') return Promise.reject(new Error('no answer'));
+					if (where.name === GOD)
+						return Promise.resolve({
+							id,
+							name: GOD,
+							is_main: silentWorld && world === 'Main',
+						});
+					const isNext = where.is_main === false && world === 'Second';
+					return Promise.resolve(isNext ? { id: id + 1 } : null);
+				},
 				update: () => {
 					changed.push(world);
 					return Promise.resolve();
@@ -43,6 +54,7 @@ function setup(several = true) {
 	};
 	const main = database('Main', 7);
 	const second = database('Second', 10_000_001);
+	const silent = database('Silent', 20_000_001);
 	const logging = { log: () => {}, errorCode: () => '' };
 	const worlds = loadModuleForTest<object>('lib/server/worlds.ts', {
 		'@sveltejs/kit': kit,
@@ -51,14 +63,15 @@ function setup(several = true) {
 		'$lib/server/prisma': {
 			prisma: main,
 			databaseConfiguration: { database: 'main' },
-			openDatabase: (name: string) => (name === 'second' ? second : main),
+			openDatabase: (name: string) => ({ second, silent })[name] ?? main,
 		},
 		'$lib/server/world-list': {
 			assertMainName: () => {},
 			loadWorlds: () =>
-				several
-					? [{ id: 1, name: 'Second', port: 7272, database: 'second' }]
-					: [],
+				[
+					{ id: 1, name: 'Second', port: 7272, database: 'second' },
+					{ id: 2, name: 'Silent', port: 7372, database: 'silent' },
+				].slice(0, several ? (silentWorld ? 2 : 1) : 0),
 		},
 		'$lib/worlds': worldRules,
 		'$env/dynamic/private': { env: { SERVER_NAME: 'Main' } },
@@ -135,4 +148,10 @@ void test('with one world the parameter chooses nothing', async () => {
 	const { changed, submit } = setup(false);
 	await submit('[name]/delete', '?world=Other', { password: 'x' });
 	assert.deepEqual(changed, ['Main']);
+});
+
+void test('a world that does not answer does not leave the account without a main character', async () => {
+	const { changed, submit } = setup(true, true);
+	await submit('[name]/delete', '?world=Main', { password: 'x' });
+	assert.deepEqual(changed, ['Main', 'Second']);
 });

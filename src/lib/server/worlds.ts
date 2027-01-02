@@ -43,7 +43,7 @@ export const hasSeveralWorlds = additionalWorlds.length > 0;
 const nameLock = openDatabase(databaseConfiguration.database, 1);
 const NAME_LOCK = 'slender_world_names';
 /** Apart from the name lock, so a slow creation does not delay other accounts. */
-const accountLock = openDatabase(databaseConfiguration.database, 1);
+const accountLock = openDatabase(databaseConfiguration.database, 5);
 
 export async function serverName(): Promise<string> {
 	return env.SERVER_NAME?.trim() || (await loadWorldConfig()).name || 'Server';
