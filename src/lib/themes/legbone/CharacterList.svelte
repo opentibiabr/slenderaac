@@ -78,7 +78,9 @@
 					<td class=" w-fit relative">
 						<div class="flex flex-col w-fit justify-center">
 							<span class="font-semibold flex flex-row gap-1 items-center">
-								<OnlineIndicator online={character.online} />
+								<OnlineIndicator
+									online={character.online}
+									world={character.world} />
 								<a
 									href={'/characters/' + encodeURIComponent(character.name)}
 									on:click={selected}>{character.name}</a>

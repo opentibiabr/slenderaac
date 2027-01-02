@@ -8,6 +8,7 @@ import {
 	newInitialEmailVerification,
 	sendEmailVerificationLinks,
 } from '$lib/server/email-verification';
+import { errorCode, log } from '$lib/server/logging';
 import { generateCharacterInput } from '$lib/server/players';
 import { prisma } from '$lib/server/prisma';
 import { getAvailableTowns } from '$lib/server/towns';
@@ -20,13 +21,15 @@ import {
 	stringValidator,
 	validate,
 } from '$lib/server/validations';
+import { createWithUniqueName, requestedWorld } from '$lib/server/worlds';
 
 import type { Actions, PageServerLoad } from './$types';
 
-export const load = (async () => {
+export const load = (async ({ url }) => {
+	const { database } = await requestedWorld(url);
 	return {
 		title: 'Create Account',
-		availableTowns: await getAvailableTowns(),
+		availableTowns: await getAvailableTowns(database),
 	};
 }) satisfies PageServerLoad;
 
@@ -105,35 +108,66 @@ export const actions = {
 			tutorial: tutorial === 'on',
 		});
 
-		const existingPlayer = await prisma.players.findFirst({
-			where: { name: characterName },
-		});
-		if (existingPlayer) {
+		const world = await requestedWorld(event.url);
+		const verification = newInitialEmailVerification(email);
+		const createAccount = (characters: (typeof characterInput)[]) =>
+			prisma.accounts.create({
+				data: {
+					email,
+					password: hashedPassword,
+					creation: Math.trunc(Date.now() / 1000),
+
+					type: AccountType.Normal,
+
+					players: {
+						createMany: {
+							data: characters.map((character) => ({
+								...character,
+								is_main: true,
+							})),
+						},
+					},
+
+					emailVerification: { create: verification.data },
+				},
+			});
+		const created = await createWithUniqueName(
+			'players',
+			characterName,
+			async () => {
+				if (world.id === 0) return createAccount([characterInput]);
+				const newAccount = await createAccount([]);
+				try {
+					await world.database.players.create({
+						data: {
+							...characterInput,
+							account_id: newAccount.id,
+							is_main: true,
+						},
+					});
+				} catch (cause) {
+					// Two databases have no common transaction, so take the account back.
+					await prisma.accounts
+						.delete({ where: { id: newAccount.id } })
+						.catch((error: unknown) =>
+							log(
+								'error',
+								'worlds',
+								`Account ${newAccount.id} was left without a character code=${errorCode(error)}`,
+							),
+						);
+					throw cause;
+				}
+				return newAccount;
+			},
+		);
+		if (!created) {
 			return fail(400, {
 				errors: {
 					characterName: ['Character name is already taken'],
 				} as Record<string, string[]>,
 			});
 		}
-
-		const verification = newInitialEmailVerification(email);
-		await prisma.accounts.create({
-			data: {
-				email,
-				password: hashedPassword,
-				creation: Math.trunc(Date.now() / 1000),
-
-				type: AccountType.Normal,
-
-				players: {
-					createMany: {
-						data: [{ ...characterInput, is_main: true }],
-					},
-				},
-
-				emailVerification: { create: verification.data },
-			},
-		});
 		const delivered = await sendEmailVerificationLinks([verification.mail]);
 		throw redirect(
 			'/account/login',

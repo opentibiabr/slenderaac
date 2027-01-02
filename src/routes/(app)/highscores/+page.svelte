@@ -7,9 +7,11 @@
 
 	import CharactersTable from '$lib/components/ui/CharactersTable.svelte';
 	import Select from '$lib/components/ui/forms/Select.svelte';
+	import WorldSelect from '$lib/components/ui/WorldSelect.svelte';
 	import { highscoreCategories } from '$lib/highscores';
 	import { vocationFilters as vocations } from '$lib/players';
 	import { getThemeContext } from '$lib/themes/context';
+	import { keepWorld } from '$lib/worlds';
 
 	import type { PageData } from './$types';
 
@@ -17,7 +19,10 @@
 	const theme = getThemeContext();
 	$: classic = $theme.profile.presentation.contentSource === 'reference';
 	$: HighscoresRenderer = $theme.components.Highscores;
-	$: previewParameters = new URL('/highscores', $currentPage.url).searchParams;
+	$: previewParameters = keepWorld(
+		new URL('/highscores', $currentPage.url).searchParams,
+		$currentPage.url,
+	);
 
 	$: page = {
 		page: data.offset,
@@ -28,9 +33,16 @@
 	};
 
 	function onPageChange() {
-		void goto(
-			`/highscores?skill=${data.skill}&vocation=${data.vocation}&page=${page.page + 1}&limit=${page.limit}`,
+		const parameters = keepWorld(
+			new URLSearchParams({
+				skill: data.skill,
+				vocation: data.vocation,
+				page: String(page.page + 1),
+				limit: String(page.limit),
+			}),
+			$currentPage.url,
 		);
+		void goto(`/highscores?${parameters.toString()}`);
 	}
 
 	$: skills = highscoreCategories.map(({ value }) => ({
@@ -41,6 +53,7 @@
 	let form: HTMLFormElement;
 </script>
 
+<WorldSelect />
 {#if classic}
 	<svelte:component this={HighscoresRenderer} {data} />
 {:else}

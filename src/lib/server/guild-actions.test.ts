@@ -30,28 +30,64 @@ const ranks = [{ id: 1 }, { id: 2 }, { id: 3 }].map(({ id }) => ({
 	level: id,
 }));
 
+type GuildQuery = {
+	where: {
+		OR?: {
+			owner?: { account_id: number };
+			guild_membership?: {
+				some: {
+					rank: { level: { gte: number } };
+					player: { account_id: number };
+				};
+			};
+		}[];
+	};
+};
+
+const mayUse = ({ where }: GuildQuery) =>
+	!where.OR ||
+	where.OR.some(({ owner, guild_membership: membership }) =>
+		owner
+			? owner.account_id === OWNER_ACCOUNT
+			: members.some(
+					(member) =>
+						member.account_id === membership?.some.player.account_id &&
+						member.level >= membership.some.rank.level.gte,
+				),
+	);
+
 function setup({ invitations = [] as number[] } = {}) {
 	const writes: [string, unknown][] = [];
+	let locked = false;
 	const record = (name: string) => (query: unknown) => {
+		// a change of the guild waits for the others; joining only adds a member
+		assert.ok(
+			locked || name === 'membership.create',
+			`${name} without the lock`,
+		);
 		writes.push([name, query]);
 		return Promise.resolve({ count: 1 });
 	};
-	const prisma = {
-		guilds: {
-			findFirst: () =>
-				Promise.resolve({
-					id: 7,
-					name: 'Guild',
-					ownerid: 10,
-					owner: { account_id: OWNER_ACCOUNT },
-					guild_membership: members.map((member) => ({
-						player_id: member.id,
-						player: { name: member.name, account_id: member.account_id },
-						rank: { level: member.level },
-					})),
-				}),
-			update: record('guild.update'),
-		},
+	const guilds = {
+		findFirst: (query: GuildQuery) =>
+			Promise.resolve(
+				!mayUse(query)
+					? null
+					: {
+							id: 7,
+							name: 'Guild',
+							ownerid: 10,
+							owner: { account_id: OWNER_ACCOUNT },
+							guild_membership: members.map((member) => ({
+								player_id: member.id,
+								player: { name: member.name, account_id: member.account_id },
+								rank: { level: member.level },
+							})),
+						},
+			),
+	};
+	const tx = {
+		guilds: { ...guilds, update: record('guild.update') },
 		guildRanks: {
 			findMany: () => Promise.resolve([...ranks].reverse()),
 			findFirst: ({ where }: { where: { id: number } }) =>
@@ -101,6 +137,10 @@ function setup({ invitations = [] as number[] } = {}) {
 				return Promise.resolve({ count });
 			},
 		},
+	};
+	// what the pages may do in the world without a transaction
+	const database = {
+		guilds,
 		players: {
 			// one character of each account, plus an invited stranger
 			findFirst: ({
@@ -120,21 +160,36 @@ function setup({ invitations = [] as number[] } = {}) {
 				return Promise.resolve(player ?? null);
 			},
 		},
-		$queryRaw: () => Promise.resolve([]),
-		$transaction: (run: unknown) =>
-			typeof run === 'function'
-				? (run as (tx: unknown) => Promise<unknown>)(prisma)
-				: Promise.all(run as Promise<unknown>[]),
+		$transaction: (run: (client: unknown) => Promise<unknown>) =>
+			run({
+				...tx,
+				$queryRaw: (query: TemplateStringsArray, name: string) => {
+					locked = query.join('?').endsWith('FOR UPDATE') && name === 'Guild';
+					return Promise.resolve([]);
+				},
+			}),
+	};
+	// the guild is in the second world, so the first one has nothing to give
+	const worlds = [
+		{ database: { guilds: { findFirst: () => Promise.resolve(null) } } },
+		{ database },
+	];
+	const findInWorlds = async (find: (client: unknown) => Promise<unknown>) => {
+		for (const world of worlds) {
+			const value = await find(world.database);
+			if (value !== null) return { world, value };
+		}
+		return null;
 	};
 
 	const shared = {
 		'@sveltejs/kit': kit,
 		'tiny-invariant': invariant,
 		'$lib/guilds': guildRules,
-		'$lib/server/prisma': { prisma },
+		'$lib/server/worlds': { findInWorlds },
 		'$lib/utils': { $_: (key: string) => key },
 	};
-	const guilds = loadModuleForTest<Record<string, unknown>>(
+	const guildModule = loadModuleForTest<Record<string, unknown>>(
 		'lib/server/guilds.ts',
 		{ ...shared, '$lib/server/session': { requireLogin: () => {} } },
 	);
@@ -149,10 +204,9 @@ function setup({ invitations = [] as number[] } = {}) {
 					redirect: () => new Error('redirect'),
 				},
 				'$lib/server/guilds': {
-					...guilds,
-					ensureGuildWithPermission: () =>
-						Promise.resolve({ id: 7, name: 'Guild' }),
-					ensureGuildWithInvitation: () => Promise.resolve({ id: 7 }),
+					...guildModule,
+					ensureGuildWithInvitation: () =>
+						Promise.resolve({ guild: { id: 7 }, database }),
 					guildLowestRankId: () => Promise.resolve(1),
 				},
 				'$lib/server/players': { PlayerSelectForList: {} },
@@ -190,7 +244,7 @@ function setup({ invitations = [] as number[] } = {}) {
 		}
 	}
 
-	return { writes, submit, guilds };
+	return { writes, submit };
 }
 
 void test('a rank cannot get a level or a guild that the form does not offer', async () => {
@@ -284,32 +338,21 @@ void test('an id that is not a whole number changes nothing', async () => {
 	}
 });
 
-void test('no rank level gives the rights of the owner', async () => {
-	const queries: { where: { OR: unknown[] } }[] = [];
-	const guilds = loadModuleForTest<{
-		getGuildWithMinRank: (query: unknown) => Promise<unknown>;
-	}>('lib/server/guilds.ts', {
-		'@sveltejs/kit': kit,
-		'tiny-invariant': invariant,
-		'$lib/guilds': guildRules,
-		'$lib/server/prisma': {
-			prisma: {
-				guilds: {
-					findFirst: (query: { where: { OR: unknown[] } }) =>
-						queries.push(query),
-				},
-			},
-		},
-		'$lib/server/session': {},
-	});
-	await guilds.getGuildWithMinRank({
-		guildName: 'Guild',
-		accountId: LEADER_ACCOUNT,
-		minRank: 4,
-	});
-	assert.deepEqual(queries[0].where.OR, [
-		{ owner: { account_id: LEADER_ACCOUNT } },
-	]);
+void test('a page refuses who does not have its rank', async () => {
+	const cases: [string, string, number, Record<string, string>][] = [
+		['edit', 'saveMembers', MEMBER_ACCOUNT, { 'members.30.rank': '3' }],
+		['edit', 'saveRanks', MEMBER_ACCOUNT, { 'ranks.1.level': '3' }],
+		['edit', 'deleteRank', MEMBER_ACCOUNT, { rankId: '2' }],
+		['resign', 'default', LEADER_ACCOUNT, { newOwner: 'Leader' }],
+		// no rank level gives the rights of the owner
+		['resign', 'default', FORGED_ACCOUNT, { newOwner: 'Forged' }],
+	];
+	for (const [route, name, account, fields] of cases) {
+		const { writes, submit } = setup();
+		const result = await submit(route, name, account, fields);
+		assert.equal(result.status, 303, `${account} ${route} ${name}`);
+		assert.equal(writes.length, 0);
+	}
 });
 
 void test('only the invited character of the account joins', async () => {
@@ -369,4 +412,12 @@ void test('ownership passes only to a member of the guild', async () => {
 	});
 	assert.equal(result.status, 400);
 	assert.equal(writes.length, 0);
+
+	await submit('resign', 'default', OWNER_ACCOUNT, { newOwner: 'Member' });
+	assert.deepEqual(writes, [
+		[
+			'guild.update',
+			{ where: { id: 7 }, data: { owner: { connect: { id: 30 } } } },
+		],
+	]);
 });

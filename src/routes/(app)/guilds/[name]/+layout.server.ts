@@ -1,42 +1,46 @@
 import { dbToPlayer, PlayerSelectForList } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
+import { findInWorlds, hasSeveralWorlds, withWorld } from '$lib/server/worlds';
 import { $_ } from '$lib/utils';
 
 import type { LayoutServerLoad } from './$types';
 
 export const load = (async ({ locals, params }) => {
-	const guild = await prisma.guilds.findFirst({
-		where: { name: params.name },
-		select: {
-			name: true,
-			image_url: true,
-			description: true,
-			created_at: true,
-			balance: true,
-			owner: { select: { account_id: true, ...PlayerSelectForList } },
-			guild_invites: {
-				select: {
-					player: { select: { account_id: true, ...PlayerSelectForList } },
-				},
-			},
-			guild_ranks: {
-				select: {
-					id: true,
-					name: true,
-					level: true,
-					order: true,
-					guild_membership: {
-						select: {
-							nick: true,
-							player: { select: { account_id: true, ...PlayerSelectForList } },
-						},
+	const found = await findInWorlds((database) =>
+		database.guilds.findFirst({
+			where: { name: params.name },
+			select: {
+				name: true,
+				image_url: true,
+				description: true,
+				created_at: true,
+				balance: true,
+				owner: { select: { account_id: true, ...PlayerSelectForList } },
+				guild_invites: {
+					select: {
+						player: { select: { account_id: true, ...PlayerSelectForList } },
 					},
 				},
-				orderBy: [{ level: 'desc' }, { order: 'asc' }],
+				guild_ranks: {
+					select: {
+						id: true,
+						name: true,
+						level: true,
+						order: true,
+						guild_membership: {
+							select: {
+								nick: true,
+								player: {
+									select: { account_id: true, ...PlayerSelectForList },
+								},
+							},
+						},
+					},
+					orderBy: [{ level: 'desc' }, { order: 'asc' }],
+				},
 			},
-		},
-	});
-	if (!guild) {
+		}),
+	);
+	if (!found) {
 		return {
 			status: 404,
 			error: $_('guilds.not-found', { values: { name: params.name } }),
@@ -44,6 +48,7 @@ export const load = (async ({ locals, params }) => {
 		};
 	}
 
+	const { value: guild, world } = found;
 	const accountId = locals.session?.accountId;
 
 	const rankLevelInGuild = !accountId
@@ -69,13 +74,16 @@ export const load = (async ({ locals, params }) => {
 		rankLevelInGuild,
 		amInvited,
 		guild: {
+			world: hasSeveralWorlds ? world.name : undefined,
 			name: guild.name,
 			image_url: guild.image_url,
 			description: guild.description,
 			balance: guild.balance,
 			createdAt: guild.created_at,
-			owner: dbToPlayer(guild.owner),
-			invited: guild.guild_invites.map((invite) => dbToPlayer(invite.player)),
+			owner: withWorld(dbToPlayer(guild.owner), world),
+			invited: guild.guild_invites.map((invite) =>
+				withWorld(dbToPlayer(invite.player), world),
+			),
 			memberships: guild.guild_ranks.flatMap((rank) =>
 				rank.guild_membership.map((membership) => ({
 					id: membership.player.id,
@@ -95,7 +103,7 @@ export const load = (async ({ locals, params }) => {
 				level: rank.level,
 				order: rank.order,
 				members: rank.guild_membership.map((membership) =>
-					dbToPlayer(membership.player),
+					withWorld(dbToPlayer(membership.player), world),
 				),
 			})),
 		},

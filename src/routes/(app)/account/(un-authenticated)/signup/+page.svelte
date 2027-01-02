@@ -4,6 +4,7 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import CreateCharacterFormFields from '$lib/components/ui/create-character/CreateCharacterFormFields.svelte';
 	import TextField from '$lib/components/ui/forms/TextField.svelte';
+	import WorldSelect from '$lib/components/ui/WorldSelect.svelte';
 	import { enhance } from '$lib/enchance';
 
 	import type { ActionData, PageData } from './$types';
@@ -12,6 +13,7 @@
 	export let form: ActionData;
 </script>
 
+<WorldSelect />
 <form
 	class="classic-stacked-form flex flex-col gap-4"
 	method="post"
@@ -50,7 +52,9 @@
 
 	<h3 class="h3">{$_('character')}</h3>
 
-	<CreateCharacterFormFields {form} availableTowns={data.availableTowns} />
+	{#key data.availableTowns}
+		<CreateCharacterFormFields {form} availableTowns={data.availableTowns} />
+	{/key}
 
 	<div class="flex flex-row justify-end">
 		<Button>{$_('create-account')}</Button>

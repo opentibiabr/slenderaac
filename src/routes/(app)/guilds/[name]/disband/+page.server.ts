@@ -22,7 +22,7 @@ export const load = (async ({ locals, params }) => {
 export const actions = {
 	default: async (event) => {
 		const { locals, request, params } = event;
-		const guild = await ensureGuildWithPermission({
+		const { guild, database, world } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 4,
@@ -46,10 +46,12 @@ export const actions = {
 			});
 		}
 
-		await prisma.guilds.delete({ where: { id: guild.id } });
+		await database.guilds.delete({ where: { id: guild.id } });
 
 		throw redirect(
-			'/guilds',
+			world.id === 0
+				? '/guilds'
+				: `/guilds?world=${encodeURIComponent(world.name)}`,
 			{
 				type: 'success',
 				message: $_('guilds.disband-success', { values: { name: guild.name } }),

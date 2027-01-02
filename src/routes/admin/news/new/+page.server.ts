@@ -9,6 +9,7 @@ import {
 	stringValidator,
 	validate,
 } from '$lib/server/validations';
+import { hasSeveralWorlds } from '$lib/server/worlds';
 
 import type { PageServerLoad } from './$types';
 
@@ -18,8 +19,10 @@ export const load = (async ({ locals }) => {
 	const author = await prisma.players.findFirst({
 		where: {
 			account_id: locals.session?.accountId,
-			is_main: true,
+			// The author is in the main world, and the main character can be in another.
+			...(hasSeveralWorlds ? {} : { is_main: true }),
 		},
+		orderBy: { is_main: 'desc' },
 		select: {
 			name: true,
 		},
@@ -75,8 +78,10 @@ export const actions = {
 		const author = await prisma.players.findFirst({
 			where: {
 				account_id: locals.session?.accountId,
-				is_main: true,
+				// The author is in the main world, and the main character can be in another.
+				...(hasSeveralWorlds ? {} : { is_main: true }),
 			},
+			orderBy: { is_main: 'desc' },
 		});
 
 		if (!author) {

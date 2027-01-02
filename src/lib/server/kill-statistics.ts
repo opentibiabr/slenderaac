@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 
 import {
 	collectionCoverage,
@@ -7,34 +7,39 @@ import {
 } from '$lib/kill-statistics';
 import { prisma } from '$lib/server/prisma';
 
-export async function loadKillStatistics(now = Math.floor(Date.now() / 1000)) {
+export async function loadKillStatistics(
+	now = Math.floor(Date.now() / 1000),
+	database: PrismaClient = prisma,
+) {
 	const minute = killWindow(now).end;
+	const cache = caches.get(database);
 	if (cache && cache.minute === minute && now < cache.expires)
 		return cache.result;
-	const result = queryKillStatistics(now).catch((error: unknown) => {
-		if (cache?.result === result) cache = undefined;
+	const result = queryKillStatistics(now, database).catch((error: unknown) => {
+		if (caches.get(database)?.result === result) caches.delete(database);
 		throw error;
 	});
-	cache = { minute, expires: now + 10, result };
+	caches.set(database, { minute, expires: now + 10, result });
 	return result;
 }
 
-let cache:
-	| {
-			minute: number;
-			expires: number;
-			result: ReturnType<typeof queryKillStatistics>;
-	  }
-	| undefined;
+const caches = new Map<
+	PrismaClient,
+	{
+		minute: number;
+		expires: number;
+		result: ReturnType<typeof queryKillStatistics>;
+	}
+>();
 
-async function queryKillStatistics(now: number) {
+async function queryKillStatistics(now: number, database: PrismaClient) {
 	const window = killWindow(now);
-	const [collectors, rows] = await prisma.$transaction([
-		prisma.killCollector.findMany({
+	const [collectors, rows] = await database.$transaction([
+		database.killCollector.findMany({
 			where: { updated_at: { gte: window.week * 60 } },
 			select: { started_at: true, updated_at: true, dropped_events: true },
 		}),
-		prisma.$queryRaw<
+		database.$queryRaw<
 			{
 				race: string;
 				dayPlayers: Prisma.Decimal;

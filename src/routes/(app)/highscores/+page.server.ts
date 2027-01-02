@@ -4,9 +4,8 @@ import {
 	rankAchievementPlayers,
 } from '$lib/server/achievement-ranking';
 import { dbToPlayer, PlayerSelectForList } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
 import { isSkill, skillToColumn } from '$lib/server/skills';
-import { configuredWorld } from '$lib/server/worlds';
+import { publicWorld, requestedWorld, withWorld } from '$lib/server/worlds';
 
 import type { PageServerLoad } from './$types';
 
@@ -19,7 +18,9 @@ function positiveInteger(value: string | null, fallback: number) {
 }
 
 export const load = (async ({ url }) => {
-	const world = await configuredWorld();
+	const selectedWorld = await requestedWorld(url);
+	const world = await publicWorld(selectedWorld);
+	const { database } = selectedWorld;
 	const skillParam = url.searchParams.get('skill');
 	const skill =
 		skillParam === 'achievements' || isSkill(skillParam)
@@ -39,12 +40,12 @@ export const load = (async ({ url }) => {
 		vocation: vocation === 'all' ? undefined : { in: vocationIds(vocation) },
 	};
 	if (skill === 'achievements') {
-		const { points, updatedAt } = await nativeAchievementPoints();
+		const { points, updatedAt } = await nativeAchievementPoints(database);
 		const ids: number[] = [];
 		let after = 0;
 		let players: { id: number }[];
 		do {
-			players = await prisma.players.findMany({
+			players = await database.players.findMany({
 				where: { ...where, id: { gt: after } },
 				select: { id: true },
 				orderBy: { id: 'asc' },
@@ -61,7 +62,7 @@ export const load = (async ({ url }) => {
 		);
 		const skip = (page - 1) * take;
 		const entries = ranking.slice(skip, skip + take);
-		const visiblePlayers = await prisma.players.findMany({
+		const visiblePlayers = await database.players.findMany({
 			where: { ...where, id: { in: entries.map((entry) => entry.playerId) } },
 			select: PlayerSelectForList,
 		});
@@ -77,7 +78,7 @@ export const load = (async ({ url }) => {
 				return player
 					? [
 							{
-								...dbToPlayer(player),
+								...withWorld(dbToPlayer(player), selectedWorld),
 								rank: skip + index + 1,
 								skill: entry.points.toLocaleString(undefined),
 							},
@@ -92,7 +93,7 @@ export const load = (async ({ url }) => {
 			vocation,
 		};
 	}
-	const count = await prisma.players.count({ where });
+	const count = await database.players.count({ where });
 	const page = Math.min(
 		positiveInteger(url.searchParams.get('page'), 1),
 		Math.max(1, Math.ceil(count / take)),
@@ -100,7 +101,7 @@ export const load = (async ({ url }) => {
 	const skip = (page - 1) * take;
 	const skillColumn = skillToColumn(skill);
 
-	const characters = await prisma.players.findMany({
+	const characters = await database.players.findMany({
 		where,
 		select: PlayerSelectForList,
 		orderBy: { [skillColumn]: 'desc' },
@@ -114,7 +115,7 @@ export const load = (async ({ url }) => {
 		updatedAt: new Date(),
 		characters: characters.map(dbToPlayer).map(
 			(player, index): PlayerWithRank => ({
-				...player,
+				...withWorld(player, selectedWorld),
 				rank: skip + index + 1,
 				skill: characters[index][skillColumn].toLocaleString(undefined),
 			}),

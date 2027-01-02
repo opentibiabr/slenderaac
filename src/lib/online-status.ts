@@ -11,7 +11,19 @@ export type OnlineStatus = {
 	serverOnline: boolean;
 	onlinePlayerCount: number;
 	topbarStats: OnlineCounters;
+	/** Reachability by the name of the world, only when the site has several. */
+	worlds?: Record<string, boolean>;
 };
+
+/** The server of a character, or the answer for the whole site without one. */
+export function worldReachable(
+	status: Pick<OnlineStatus, 'serverOnline' | 'worlds'>,
+	world?: string,
+): boolean {
+	return world && status.worlds && Object.hasOwn(status.worlds, world)
+		? status.worlds[world]
+		: status.serverOnline;
+}
 
 /** A database presence row alone cannot establish a live connection. */
 export function playerOnline(
@@ -41,7 +53,14 @@ export function parseOnlineStatus(value: unknown): OnlineStatus | null {
 		status.topbarStats && typeof status.topbarStats === 'object'
 			? (status.topbarStats as Record<string, unknown>)
 			: {};
+	const worlds =
+		status.worlds && typeof status.worlds === 'object'
+			? Object.entries(status.worlds).filter(
+					(entry): entry is [string, boolean] => typeof entry[1] === 'boolean',
+				)
+			: null;
 	return {
+		...(worlds ? { worlds: Object.fromEntries(worlds) } : {}),
 		serverOnline: status.serverOnline,
 		onlinePlayerCount: status.onlinePlayerCount,
 		topbarStats: {

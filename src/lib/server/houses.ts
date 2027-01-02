@@ -1,8 +1,7 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 
 import type { PublicHouse } from '$lib/houses';
 import { loadHouseDefinitions } from '$lib/server/catalog';
-import { prisma } from '$lib/server/prisma';
 
 type HouseRow = {
 	id: number;
@@ -19,9 +18,13 @@ type HouseRow = {
 	bidEnd: number;
 };
 
-export async function loadHouses(): Promise<PublicHouse[]> {
+export async function loadHouses(
+	database: PrismaClient,
+	/** The descriptions come from the main world, so another map lacks some. */
+	{ keepUndescribed = false } = {},
+): Promise<PublicHouse[]> {
 	const [columns, definitions] = await Promise.all([
-		prisma.$queryRaw<{ name: string }[]>`SELECT COLUMN_NAME AS name
+		database.$queryRaw<{ name: string }[]>`SELECT COLUMN_NAME AS name
 			FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'houses'`,
 		loadHouseDefinitions(),
 	]);
@@ -33,7 +36,7 @@ export async function loadHouses(): Promise<PublicHouse[]> {
 	const auction = modern
 		? Prisma.sql`h.highest_bid AS bid, h.bid_end_date AS bidEnd`
 		: Prisma.sql`h.bid AS bid, h.bid_end AS bidEnd`;
-	const rows = await prisma.$queryRaw<HouseRow[]>(Prisma.sql`
+	const rows = await database.$queryRaw<HouseRow[]>(Prisma.sql`
 		SELECT h.id, h.name, h.town_id AS townId, t.name AS town,
 			h.size, h.rent, h.beds, h.owner AS ownerId, p.name AS owner,
 			${fields.has('paid') ? Prisma.sql`h.paid` : Prisma.sql`0`} AS paidUntil, ${auction}
@@ -42,7 +45,7 @@ export async function loadHouses(): Promise<PublicHouse[]> {
 		ORDER BY h.name, h.id`);
 	const metadata = new Map(definitions.map((house) => [house.id, house]));
 	return rows
-		.filter((house) => metadata.has(house.id))
+		.filter((house) => keepUndescribed || metadata.has(house.id))
 		.map((house) => ({
 			id: house.id,
 			name: house.name,

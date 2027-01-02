@@ -1,8 +1,8 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { json } from '@sveltejs/kit';
 
 import { dbToPlayer, PlayerSelectForList } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
+import { readEveryWorld, requestedWorld, withWorld } from '$lib/server/worlds';
 
 import type { RequestHandler } from './$types';
 
@@ -19,17 +19,26 @@ export const GET: RequestHandler = async ({ url }) => {
 		where.guild_membership = { isNot: null };
 	}
 
-	const results = (
-		await prisma.players.findMany({
+	const read = (database: PrismaClient) =>
+		database.players.findMany({
 			where: {
 				name: { contains: search, not: { contains: '~~' } },
 				deletion: 0,
 				...where,
 			},
 			select: PlayerSelectForList,
-		})
+		});
+	const world = url.searchParams.has('world')
+		? await requestedWorld(url)
+		: null;
+	const results = (
+		world
+			? [{ world, value: await read(world.database) }]
+			: await readEveryWorld(read)
 	)
-		.map(dbToPlayer)
+		.flatMap(({ value, world }) =>
+			value.map((row) => withWorld(dbToPlayer(row), world)),
+		)
 		.map((player) => ({
 			...player,
 			experience: player.experience?.toString(),

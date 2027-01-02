@@ -1,18 +1,20 @@
+import type { PrismaClient } from '@prisma/client';
+
 import type { Order, Sort } from '$lib/sorting';
 import { PlayerGroup, vocationString } from '$lib/players';
 import { dbToPlayer, PlayerSelectForList } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
 
 export const publicOnlinePlayers = {
 	player: { group_id: { lt: PlayerGroup.Gamemaster }, deletion: 0 },
 };
 
 export async function loadOnlinePlayers(
+	database: PrismaClient,
 	sort: Sort,
 	order: Order,
 	vocationOrder: 'id' | 'name' = 'id',
 ) {
-	const rows = await prisma.playerOnline.findMany({
+	const rows = await database.playerOnline.findMany({
 		select: { player: { select: PlayerSelectForList } },
 		where: publicOnlinePlayers,
 		orderBy: [

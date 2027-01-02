@@ -17,13 +17,18 @@
 	export let data: PageData;
 	const theme = getThemeContext();
 	$: classic = $theme.profile.presentation.pageSurface === 'ornate';
-	$: world = data.world;
-	$: pvp = world.pvpType ? worldPvpTypes[world.pvpType] : 'Not specified';
+	$: world = data.worlds[0];
+	$: pvp = pvpName(world.pvpType);
 	$: preview = new URL('/worlds', $page.url).searchParams;
-	$: record =
-		data.onlineRecord === null
-			? 'Not recorded'
-			: `${data.onlineRecord.toLocaleString('en-US')} players`;
+	const pvpName = (type?: keyof typeof worldPvpTypes) =>
+		type ? worldPvpTypes[type] : 'Not specified';
+	const recordText = (records: (number | null)[]) => {
+		const known = records.filter((value): value is number => value !== null);
+		return known.length
+			? `${Math.max(...known).toLocaleString('en-US')} players`
+			: 'Not recorded';
+	};
+	$: record = recordText(data.worlds.map((each) => each.onlineRecord));
 	$: illustrations = [
 		{
 			key: `worldLocation-${world.location?.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
@@ -36,8 +41,8 @@
 			: [],
 	);
 	$: details = [
-		['Status:', data.online ? 'Online' : 'Offline'],
-		['Players Online:', data.online ? String(data.onlineCount) : '—'],
+		['Status:', world.online ? 'Online' : 'Offline'],
+		['Players Online:', world.online ? String(world.onlineCount) : '—'],
 		['Online Record:', record],
 		...(world.location ? [['Location:', world.location]] : []),
 		['PvP Type:', pvp],
@@ -62,7 +67,10 @@
 				fieldId="world-name"
 				parameters={preview}>
 				<select id="world-name" name="world" class:select={!classic}
-					><option value={world.name} selected>{world.name}</option></select>
+					>{#each data.names as name}<option
+							value={name}
+							selected={name === world.name}>{name}</option
+						>{/each}</select>
 			</LabeledForm>
 		</PagePanel>
 		<CatalogDetails
@@ -71,7 +79,7 @@
 			variant="plain"
 			{illustrations} />
 		<OnlinePlayers
-			serverOnline={data.online}
+			serverOnline={world.online}
 			characters={data.characters}
 			sort={data.sort}
 			order={data.order} />
@@ -114,17 +122,18 @@
 									></tr
 								></thead>
 							<tbody
-								><tr
-									><td><a href={worldHref(world.name)}>{world.name}</a></td><td
-										>{data.online ? data.onlineCount : 'Offline'}</td
-									><td>{world.location ?? 'Not specified'}</td><td>{pvp}</td><td
-										>{world.maxPlayers === undefined
-											? ''
-											: world.maxPlayers === 0
-												? 'Unlimited players'
-												: `Up to ${world.maxPlayers} players`}</td
-									></tr
-								></tbody>
+								>{#each data.worlds as entry (entry.name)}<tr
+										><td><a href={worldHref(entry.name)}>{entry.name}</a></td
+										><td>{entry.online ? entry.onlineCount : 'Offline'}</td><td
+											>{entry.location ?? 'Not specified'}</td
+										><td>{pvpName(entry.pvpType)}</td><td
+											>{entry.maxPlayers === undefined
+												? ''
+												: entry.maxPlayers === 0
+													? 'Unlimited players'
+													: `Up to ${entry.maxPlayers} players`}</td
+										></tr
+									>{/each}</tbody>
 						</table>
 					</CatalogTable>
 				</TableSurface>

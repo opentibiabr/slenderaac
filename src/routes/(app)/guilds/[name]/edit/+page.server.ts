@@ -7,7 +7,6 @@ import {
 	ensureGuildWithPermission,
 	leadersToKeep,
 } from '$lib/server/guilds';
-import { prisma } from '$lib/server/prisma';
 import {
 	guildNickValidator,
 	guildRankValidator,
@@ -48,7 +47,7 @@ export const load = (async ({ parent, locals, params }) => {
 export const actions = {
 	saveDescription: async (event) => {
 		const { request, locals, params } = event;
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 3,
@@ -64,7 +63,7 @@ export const actions = {
 		if (Object.keys(errors).length > 0) {
 			return fail(400, { invalid: true, errors });
 		}
-		await prisma.guilds.update({
+		await database.guilds.update({
 			where: { id: guild.id },
 			data: {
 				description: data.get('description')?.toString(),
@@ -231,18 +230,18 @@ export const actions = {
 	},
 
 	addRank: async ({ locals, params }) => {
-		const guild = await ensureGuildWithPermission({
+		const { guild, database } = await ensureGuildWithPermission({
 			locals,
 			params,
 			minRank: 3,
 		});
 
-		await prisma.guildRanks.create({
+		await database.guildRanks.create({
 			data: {
 				guild_id: guild.id,
 				name: $_('guilds-ranks-new'),
 				level: 1,
-				order: await prisma.guildRanks.count({
+				order: await database.guildRanks.count({
 					where: { guild_id: guild.id, level: 1 },
 				}),
 			},

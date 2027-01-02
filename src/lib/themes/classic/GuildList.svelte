@@ -3,12 +3,16 @@
 
 	import Button from '$lib/components/ui/Button.svelte';
 	import PagePanel from '$lib/components/ui/PagePanel.svelte';
-	import { serverAvailability } from '$lib/stores/online-status';
+	import { worldAvailability } from '$lib/stores/online-status';
+	import { keepWorld } from '$lib/worlds';
 
 	import type { PageData } from '../../../routes/(app)/guilds/$types';
 
 	export let data: PageData;
-	$: parameters = new URL('/guilds', $page.url).searchParams;
+	$: parameters = keepWorld(
+		new URL('/guilds', $page.url).searchParams,
+		$page.url,
+	);
 </script>
 
 <PagePanel title="Search Guild">
@@ -45,9 +49,9 @@
 							>{guild.leader.name}</a
 						></td>
 					<td>{guild.members}</td><td
-						>{$serverAvailability === null
+						>{$worldAvailability(guild.world) === null
 							? 'Unavailable'
-							: $serverAvailability
+							: $worldAvailability(guild.world)
 								? guild.onlineMembers
 								: 'Offline'}</td>
 				</tr>{:else}<tr><td colspan="4">No guilds found.</td></tr>{/each}

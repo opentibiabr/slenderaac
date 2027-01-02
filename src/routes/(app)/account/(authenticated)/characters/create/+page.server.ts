@@ -4,7 +4,6 @@ import invariant from 'tiny-invariant';
 
 import { parsePlayerPronoun, parsePlayerSex } from '$lib/players';
 import { generateCharacterInput } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
 import { getAvailableTowns } from '$lib/server/towns';
 import {
@@ -14,11 +13,13 @@ import {
 	stringValidator,
 	validate,
 } from '$lib/server/validations';
+import { createWithUniqueName, requestedWorld } from '$lib/server/worlds';
 
 import type { Actions, PageServerLoad } from './$types';
 
-export const load = (async () => {
-	return { availableTowns: await getAvailableTowns() };
+export const load = (async ({ url }) => {
+	const { database } = await requestedWorld(url);
+	return { availableTowns: await getAvailableTowns(database) };
 }) satisfies PageServerLoad;
 
 export const actions = {
@@ -61,17 +62,6 @@ export const actions = {
 		const characterPronounsValue = parsePlayerPronoun(characterPronouns);
 		const startingTownValue = Number(startingTown) ?? 1;
 
-		const existingPlayer = await prisma.players.findFirst({
-			where: { name: characterName },
-		});
-		if (existingPlayer) {
-			return fail(400, {
-				errors: {
-					characterName: ['Character name is already taken'],
-				} as Record<string, string[]>,
-			});
-		}
-
 		const characterInput = await generateCharacterInput({
 			name: characterName,
 			pronoun: characterPronounsValue,
@@ -79,18 +69,27 @@ export const actions = {
 			startingTown: startingTownValue,
 			tutorial: tutorial === 'on',
 		});
+		const accountId = locals.session.accountId;
+		const { database } = await requestedWorld(event.url);
+		let created;
 		try {
-			await prisma.players.create({
-				data: {
-					account_id: locals.session?.accountId,
-					...characterInput,
-				},
-			});
+			created = await createWithUniqueName('players', characterName, () =>
+				database.players.create({
+					data: { account_id: accountId, ...characterInput },
+				}),
+			);
 		} catch (e) {
 			console.error(e);
 			return fail(500, {
 				errors: {
 					global: ['Failed to create character'],
+				} as Record<string, string[]>,
+			});
+		}
+		if (!created) {
+			return fail(400, {
+				errors: {
+					characterName: ['Character name is already taken'],
 				} as Record<string, string[]>,
 			});
 		}

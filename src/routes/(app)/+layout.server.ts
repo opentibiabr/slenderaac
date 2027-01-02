@@ -22,7 +22,12 @@ import {
 	themeCookie,
 } from '$lib/server/theme-assets/selection';
 import { parseTimeString } from '$lib/server/utils';
-import { serverName } from '$lib/server/worlds';
+import {
+	readEveryWorld,
+	serverName,
+	withWorld,
+	worldNames,
+} from '$lib/server/worlds';
 import { themeAssetPack } from '$lib/themes/profiles';
 
 import { env } from '$env/dynamic/private';
@@ -94,10 +99,12 @@ export const load = loadFlashMessage(async ({ locals, url, cookies }) => {
 		),
 		accountId
 			? diagnosticStep('layout.account-characters', () =>
-					prisma.players.findMany({
-						where: { account_id: accountId },
-						select: PlayerSelectForList,
-					}),
+					readEveryWorld((database) =>
+						database.players.findMany({
+							where: { account_id: accountId },
+							select: PlayerSelectForList,
+						}),
+					),
 				)
 			: Promise.resolve(null),
 		diagnosticStep('layout.identity-assets', () =>
@@ -144,7 +151,10 @@ export const load = loadFlashMessage(async ({ locals, url, cookies }) => {
 		isLoggedIn: Boolean(locals.session),
 		isAdmin,
 		staticPages,
-		accountCharacters: accountCharacters?.map(dbToPlayer),
+		accountCharacters: accountCharacters?.flatMap(({ value, world }) =>
+			value.map((row) => withWorld(dbToPlayer(row), world)),
+		),
+		worldNames: await worldNames(),
 		nextServerSave,
 		selectedTheme,
 		themeSwitcherEnabled,

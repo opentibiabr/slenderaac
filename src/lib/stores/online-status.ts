@@ -2,7 +2,11 @@ import { derived, readable } from 'svelte/store';
 
 import { browser } from '$app/environment';
 
-import { type OnlineStatus, pollOnlineStatus } from '$lib/online-status';
+import {
+	type OnlineStatus,
+	pollOnlineStatus,
+	worldReachable,
+} from '$lib/online-status';
 
 // All live indicators share one poller; SSR never starts a request or stores user data.
 export const onlineStatus = readable<
@@ -28,4 +32,15 @@ export const onlineStatus = readable<
 
 export const serverAvailability = derived(onlineStatus, (status) =>
 	status?.stale ? null : (status?.serverOnline ?? null),
+);
+
+/** For what belongs to one world, such as a character. */
+export const worldAvailability = derived<
+	typeof onlineStatus,
+	(world?: string) => boolean | null
+>(
+	onlineStatus,
+	(status) =>
+		(world?: string): boolean | null =>
+			!status || status.stale ? null : worldReachable(status, world),
 );

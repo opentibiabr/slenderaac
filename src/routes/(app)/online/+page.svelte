@@ -3,6 +3,7 @@
 	import CharacterSearch from '$lib/components/ui/CharacterSearch.svelte';
 	import CharactersTable from '$lib/components/ui/CharactersTable.svelte';
 	import PagePanel from '$lib/components/ui/PagePanel.svelte';
+	import WorldSelect from '$lib/components/ui/WorldSelect.svelte';
 	import { getThemeContext } from '$lib/themes/context';
 
 	import type { PageData } from './$types';
@@ -19,6 +20,7 @@
 	];
 </script>
 
+<WorldSelect />
 <svelte:component this={OnlinePlayersRenderer}>
 	<CatalogDetails title="World Information" rows={details} />
 	{#if !data.serverOnline}

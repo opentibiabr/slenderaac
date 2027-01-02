@@ -18,15 +18,18 @@ import {
 	comparePassword,
 	migrateAuthenticatedPassword,
 } from '$lib/server/utils';
-import { serverName } from '$lib/server/worlds';
+import {
+	hasSeveralWorlds,
+	publicWorld,
+	readEveryWorld,
+} from '$lib/server/worlds';
+import { pvpTypeCode } from '$lib/worlds';
 
 import {
 	DEPRECATED_USE_SHA1_PASSWORDS,
 	FREE_PREMIUM,
 	GAME_SESSION_EXPIRATION_TIME,
 	PVP_TYPE,
-	SERVER_ADDRESS,
-	SERVER_PORT,
 } from '$env/static/private';
 
 import type { RequestHandler } from './$types';
@@ -138,9 +141,12 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 };
 
 async function handleCacheInfo() {
-	const playersonline = await prisma.playerOnline.count({
-		where: { player: { group_id: { lt: PlayerGroup.Gamemaster } } },
-	});
+	const counts = await readEveryWorld((database) =>
+		database.playerOnline.count({
+			where: { player: { group_id: { lt: PlayerGroup.Gamemaster } } },
+		}),
+	);
+	const playersonline = counts.reduce((sum, { value }) => sum + value, 0);
 	return {
 		playersonline,
 		twitchstreams: 0,
@@ -162,27 +168,6 @@ async function handleLogin(
 	}
 	const account = await prisma.accounts.findUnique({
 		where: { email: params.email },
-		include: {
-			players: {
-				select: {
-					name: true,
-					sex: true,
-					istutorial: true,
-					level: true,
-					looktype: true,
-					vocation: true,
-					lookhead: true,
-					lookbody: true,
-					looklegs: true,
-					lookfeet: true,
-					lookaddons: true,
-					is_main: true,
-					isreward: true,
-					settings: true,
-				},
-				where: { deletion: 0 },
-			},
-		},
 	});
 	if (
 		!account ||
@@ -259,8 +244,35 @@ async function handleLogin(
 		await migrateAuthenticatedPassword(authentication.account, params.password);
 	}
 
-	const serverPort = parseInt(SERVER_PORT) ?? 7172;
-	const pvptype = ['pvp', 'no-pvp', 'pvp-enforced'].indexOf(PVP_TYPE);
+	const worlds = await readEveryWorld((database) =>
+		database.players.findMany({
+			where: { account_id: account.id, deletion: 0 },
+			select: {
+				name: true,
+				sex: true,
+				istutorial: true,
+				level: true,
+				looktype: true,
+				vocation: true,
+				lookhead: true,
+				lookbody: true,
+				looklegs: true,
+				lookfeet: true,
+				lookaddons: true,
+				is_main: true,
+				isreward: true,
+				settings: true,
+			},
+		}),
+	);
+	// With several worlds, the codes are the ones that the login server sends.
+	const pvpTypes = hasSeveralWorlds
+		? await Promise.all(
+				worlds.map(async ({ world }) =>
+					pvpTypeCode((await publicWorld(world)).pvpType ?? 'no-pvp'),
+				),
+			)
+		: [['pvp', 'no-pvp', 'pvp-enforced'].indexOf(PVP_TYPE)];
 	const now = Math.trunc(Date.now() / 1000);
 
 	return {
@@ -278,42 +290,43 @@ async function handleLogin(
 			emailcoderequest: false,
 		},
 		playdata: {
-			// TODO: multiple worlds
-			worlds: [
-				{
-					id: 0,
-					name: await serverName(),
-					externaladdress: SERVER_ADDRESS,
-					externalport: serverPort,
-					externaladdressprotected: SERVER_ADDRESS,
-					externalportprotected: serverPort,
-					externaladdressunprotected: SERVER_ADDRESS,
-					externalportunprotected: serverPort,
+			worlds: worlds.map(
+				({ world }, index): LoginWorld => ({
+					id: world.id,
+					name: world.name,
+					externaladdress: world.address,
+					externalport: Number(world.port),
+					externaladdressprotected: world.address,
+					externalportprotected: Number(world.port),
+					externaladdressunprotected: world.address,
+					externalportunprotected: Number(world.port),
 					previewstate: 0,
-					location: 'USA',
+					location: world.id === 0 ? 'USA' : (world.location ?? ''),
 					anticheatprotection: false,
-					pvptype,
+					pvptype: pvpTypes[index],
 					restrictedstore: false,
-				},
-			],
-			characters: account.players.map(
-				(player): LoginCharacter => ({
-					worldid: 0,
-					name: player.name,
-					ismale: player.sex === Number(PlayerSex.Male),
-					tutorial: player.istutorial,
-					level: player.level,
-					vocation: vocationString(player.vocation),
-					outfitid: player.looktype,
-					headcolor: player.lookhead,
-					torsocolor: player.lookbody,
-					legscolor: player.looklegs,
-					detailcolor: player.lookfeet,
-					addonsflags: player.lookaddons,
-					ishidden: player.settings?.hidden ? 1 : 0,
-					ismaincharacter: player.is_main,
-					dailyrewardstate: player.isreward ? 1 : 0,
 				}),
+			),
+			characters: worlds.flatMap(({ world, value }) =>
+				value.map(
+					(player): LoginCharacter => ({
+						worldid: world.id,
+						name: player.name,
+						ismale: player.sex === Number(PlayerSex.Male),
+						tutorial: player.istutorial,
+						level: player.level,
+						vocation: vocationString(player.vocation),
+						outfitid: player.looktype,
+						headcolor: player.lookhead,
+						torsocolor: player.lookbody,
+						legscolor: player.looklegs,
+						detailcolor: player.lookfeet,
+						addonsflags: player.lookaddons,
+						ishidden: player.settings?.hidden ? 1 : 0,
+						ismaincharacter: player.is_main,
+						dailyrewardstate: player.isreward ? 1 : 0,
+					}),
+				),
 			),
 		},
 	};

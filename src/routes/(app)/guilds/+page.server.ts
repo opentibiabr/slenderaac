@@ -1,13 +1,15 @@
 import { dbToPlayer, PlayerSelectForList } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
+import { requestedWorld, withWorld } from '$lib/server/worlds';
 
 import type { PageServerLoad } from './$types';
 
 export const load = (async ({ url }) => {
 	const title = 'Guilds';
+	const world = await requestedWorld(url);
+	const { database } = world;
 	const search = url.searchParams.get('search');
 
-	const guilds = await prisma.guilds.findMany({
+	const guilds = await database.guilds.findMany({
 		where: {
 			name: {
 				...(search ? { contains: search } : {}),
@@ -25,14 +27,19 @@ export const load = (async ({ url }) => {
 
 	return {
 		title,
-		results: guilds.map((guild) => ({
-			name: guild.name,
-			image_url: guild.image_url,
-			description: guild.description,
-			members: guild.guild_membership.length,
-			onlineMembers: guild.guild_membership.filter((m) => m.player.online)
-				.length,
-			leader: dbToPlayer(guild.owner),
-		})),
+		results: guilds.map((guild) =>
+			withWorld(
+				{
+					name: guild.name,
+					image_url: guild.image_url,
+					description: guild.description,
+					members: guild.guild_membership.length,
+					onlineMembers: guild.guild_membership.filter((m) => m.player.online)
+						.length,
+					leader: dbToPlayer(guild.owner),
+				},
+				world,
+			),
+		),
 	};
 }) satisfies PageServerLoad;

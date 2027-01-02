@@ -5,10 +5,11 @@
 	import { tooltip } from 'svooltip';
 
 	import { playerOnline } from '$lib/online-status';
-	import { serverAvailability } from '$lib/stores/online-status';
+	import { worldAvailability } from '$lib/stores/online-status';
 
 	export let online = false;
-	$: available = playerOnline(online, $serverAvailability);
+	export let world: string | undefined = undefined;
+	$: available = playerOnline(online, $worldAvailability(world));
 	$: label = $_(
 		available === null
 			? 'server-status-unknown'

@@ -1,4 +1,4 @@
-import type { Guilds, Prisma } from '@prisma/client';
+import type { Guilds, Prisma, PrismaClient } from '@prisma/client';
 import { redirect } from '@sveltejs/kit';
 import invariant from 'tiny-invariant';
 
@@ -7,71 +7,76 @@ import {
 	GUILD_LEADER_LEVEL,
 	GUILD_OWNER_LEVEL,
 } from '$lib/guilds';
-import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
+import { findInWorlds, type World } from '$lib/server/worlds';
 
-export async function getGuildWithMinRank({
-	guildName,
-	accountId,
-	minRank,
-	client = prisma,
-}: {
-	guildName: string;
-	accountId: number;
-	minRank: number;
-	client?: Prisma.TransactionClient;
-}) {
-	return client.guilds.findFirst({
-		where: {
-			name: guildName,
-			OR: [
-				// no rank grants the rights of the owner
-				...(minRank < GUILD_OWNER_LEVEL
-					? [
-							{
-								guild_membership: {
-									some: {
-										rank: { level: { gte: minRank } },
-										player: { account_id: accountId },
-									},
-								},
-							},
-						]
-					: []),
-				{ owner: { account_id: accountId } },
-			],
-		},
-	});
+/** A guild and the database of its world. */
+export type GuildInWorld = {
+	guild: Guilds;
+	world: World;
+	database: PrismaClient;
+};
+
+async function findGuild(
+	where: Prisma.GuildsWhereInput,
+): Promise<GuildInWorld | null> {
+	const found = await findInWorlds((database) =>
+		database.guilds.findFirst({ where }),
+	);
+	return (
+		found && {
+			guild: found.value,
+			world: found.world,
+			database: found.world.database,
+		}
+	);
 }
 
-export async function ensureGuildWithPermission({
-	locals,
-	params,
-	minRank,
-	client,
-}: {
+type GuildAccess = {
 	locals: App.Locals;
 	params: Partial<Record<string, string>>;
 	minRank: number;
-	client?: Prisma.TransactionClient;
-}): Promise<Guilds> {
-	requireLogin(locals);
+};
 
+function guildNameOf(params: GuildAccess['params']): string {
 	const guildName = params.name;
 	invariant(typeof guildName === 'string', 'guildName is not a string');
+	return guildName;
+}
 
-	// check if guild exists and user is a member with rank >= 2 (vice-leader)
-	const guild = await getGuildWithMinRank({
-		guildName,
-		accountId: locals.session.accountId,
-		minRank,
-		client,
-	});
+// The guild of this name, where the account has at least this rank.
+function guildWithRank({ locals, params, minRank }: GuildAccess) {
+	requireLogin(locals);
+	const { accountId } = locals.session;
 
+	return {
+		name: guildNameOf(params),
+		OR: [
+			// no rank grants the rights of the owner
+			...(minRank < GUILD_OWNER_LEVEL
+				? [
+						{
+							guild_membership: {
+								some: {
+									rank: { level: { gte: minRank } },
+									player: { account_id: accountId },
+								},
+							},
+						},
+					]
+				: []),
+			{ owner: { account_id: accountId } },
+		],
+	} satisfies Prisma.GuildsWhereInput;
+}
+
+export async function ensureGuildWithPermission(
+	access: GuildAccess,
+): Promise<GuildInWorld> {
+	const guild = await findGuild(guildWithRank(access));
 	if (!guild) {
-		throw redirect(303, `/guilds/${guildName}`);
+		throw redirect(303, `/guilds/${guildNameOf(access.params)}`);
 	}
-
 	return guild;
 }
 
@@ -82,11 +87,9 @@ export async function getGuildWithInvitation({
 	guildName: string;
 	accountId: number;
 }) {
-	return prisma.guilds.findFirst({
-		where: {
-			name: guildName,
-			guild_invites: { some: { player: { account_id: accountId } } },
-		},
+	return findGuild({
+		name: guildName,
+		guild_invites: { some: { player: { account_id: accountId } } },
 	});
 }
 
@@ -96,7 +99,7 @@ export async function ensureGuildWithInvitation({
 }: {
 	locals: App.Locals;
 	params: Partial<Record<string, string>>;
-}): Promise<Guilds> {
+}): Promise<GuildInWorld> {
 	requireLogin(locals);
 
 	const guildName = params.name;
@@ -180,7 +183,7 @@ export async function ensureGuildMemberRemoval({
 }
 
 // Runs the changes of members, ranks and owner of a guild one after the other,
-// so what one of them checks with this client is still true when it writes.
+// in the database of its world, so what one of them checks with this client is still true when it writes.
 export async function withGuildLock<T>(
 	{
 		locals,
@@ -193,7 +196,17 @@ export async function withGuildLock<T>(
 	const guildName = params.name;
 	invariant(typeof guildName === 'string', 'guildName is not a string');
 
-	return prisma.$transaction(
+	const found = await findInWorlds((database) =>
+		database.guilds.findFirst({
+			where: { name: guildName },
+			select: { id: true },
+		}),
+	);
+	if (!found) {
+		throw redirect(303, `/guilds/${guildName}`);
+	}
+
+	return found.world.database.$transaction(
 		async (tx) => {
 			await tx.$queryRaw`SELECT id FROM guilds WHERE name = ${guildName} FOR UPDATE`;
 			return run(tx);
@@ -205,15 +218,16 @@ export async function withGuildLock<T>(
 
 // The same, only for an account that still has this rank when its turn comes.
 export async function changeGuild<T>(
-	access: Pick<
-		Parameters<typeof ensureGuildWithPermission>[0],
-		'locals' | 'params' | 'minRank'
-	>,
+	access: GuildAccess,
 	run: (tx: Prisma.TransactionClient, guild: Guilds) => Promise<T>,
 ) {
-	return withGuildLock(access, async (tx) =>
-		run(tx, await ensureGuildWithPermission({ ...access, client: tx })),
-	);
+	return withGuildLock(access, async (tx) => {
+		const guild = await tx.guilds.findFirst({ where: guildWithRank(access) });
+		if (!guild) {
+			throw redirect(303, `/guilds/${guildNameOf(access.params)}`);
+		}
+		return run(tx, guild);
+	});
 }
 
 // Only the owner may take the leader level from the character of another
@@ -236,8 +250,11 @@ export async function leadersToKeep(
 	});
 }
 
-export async function guildLowestRankId(guildId: number) {
-	const ranks = await prisma.guildRanks.findMany({
+export async function guildLowestRankId(
+	guildId: number,
+	database: PrismaClient,
+) {
+	const ranks = await database.guildRanks.findMany({
 		where: { guild_id: guildId },
 		orderBy: [{ level: 'asc' }, { order: 'desc' }],
 	});

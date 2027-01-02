@@ -10,7 +10,7 @@ import {
 	dbToSkills,
 	PlayerSelectForList,
 } from '$lib/server/players';
-import { prisma } from '$lib/server/prisma';
+import { findInWorlds, readEveryWorld, withWorld } from '$lib/server/worlds';
 import { $_ } from '$lib/utils';
 
 import type { PageServerLoad } from './$types';
@@ -18,37 +18,41 @@ import type { PageServerLoad } from './$types';
 const MAX_CHARACTERS_PER_PAGE = 100;
 
 export const load = (async ({ params }) => {
-	const player = await prisma.players.findFirst({
-		where: {
-			name: params.name,
-			deletion: 0,
-		},
-		select: {
-			...PlayerSelectForList,
-			balance: true,
-			town_id: true,
-			lastlogin: true,
-			account_id: true,
-			settings: true,
-			achievement_showcase: {
-				select: { achievement_id: true },
-				orderBy: { position: 'asc' },
-				take: MAX_SHOWCASE_ACHIEVEMENTS,
+	const found = await findInWorlds((database) =>
+		database.players.findFirst({
+			where: {
+				name: params.name,
+				deletion: 0,
 			},
-			deaths: {
-				take: 20,
-				orderBy: { time: 'desc' },
+			select: {
+				...PlayerSelectForList,
+				balance: true,
+				town_id: true,
+				lastlogin: true,
+				account_id: true,
+				settings: true,
+				achievement_showcase: {
+					select: { achievement_id: true },
+					orderBy: { position: 'asc' },
+					take: MAX_SHOWCASE_ACHIEVEMENTS,
+				},
+				deaths: {
+					take: 20,
+					orderBy: { time: 'desc' },
+				},
 			},
-		},
-		take: MAX_CHARACTERS_PER_PAGE,
-	});
-	if (!player) {
+			take: MAX_CHARACTERS_PER_PAGE,
+		}),
+	);
+	if (!found) {
 		return {
 			status: 404,
 			error: $_('characters-not-found', { values: { name: params.name } }),
 		};
 	}
-	const town = await prisma.towns.findUnique({
+	const { value: player, world } = found;
+	const { database } = world;
+	const town = await database.towns.findUnique({
 		where: { id: player?.town_id },
 		select: { name: true },
 	});
@@ -56,25 +60,33 @@ export const load = (async ({ params }) => {
 	const accountCharacters = player.settings?.hidden
 		? []
 		: (
-				await prisma.players.findMany({
-					where: {
-						account_id: player.account_id,
-						deletion: 0,
-						OR: [{ settings: { hidden: false } }, { settings: null }],
-					},
-					select: { ...PlayerSelectForList },
-				})
-			).map(dbToPlayer);
+				await readEveryWorld((database) =>
+					database.players.findMany({
+						where: {
+							account_id: player.account_id,
+							deletion: 0,
+							OR: [{ settings: { hidden: false } }, { settings: null }],
+						},
+						select: { ...PlayerSelectForList },
+					}),
+				)
+			).flatMap(({ value, world }) =>
+				value.map((row) => withWorld(dbToPlayer(row), world)),
+			);
 
 	const showSkills = player.settings?.show_skills ?? true;
 	const showInventory = player.settings?.show_inventory ?? true;
 	const catalog = await loadAchievements();
-	const achievements = await nativeCharacterAchievements(player.id, catalog);
+	const achievements = await nativeCharacterAchievements(
+		player.id,
+		catalog,
+		database,
+	);
 
 	const inventory = !showInventory
 		? []
 		: (
-				await prisma.playerItems.findMany({
+				await database.playerItems.findMany({
 					where: {
 						player_id: player.id,
 					},
@@ -82,7 +94,10 @@ export const load = (async ({ params }) => {
 			).map(dbToItem);
 
 	return {
-		character: dbToPlayer({ ...player, town: town ?? undefined }),
+		character: withWorld(
+			dbToPlayer({ ...player, town: town ?? undefined }),
+			world,
+		),
 		deaths: player.deaths,
 		balance: showInventory ? player.balance : null,
 		skills: showSkills ? dbToSkills(player) : null,
