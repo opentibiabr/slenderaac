@@ -35,15 +35,17 @@ there. Create the worlds as the multiworld guide of the game server explains.
 
 `id` is the `worldId` of the `config.lua` of that world, from 1 to 32. `name` is
 its `serverName` and `worldType` its `worldType`. The main world is not in the
-file: it keeps using `SERVER_NAME`, `SERVER_ADDRESS`, `SERVER_PORT`,
-`SERVER_LOCATION` and `PVP_TYPE`.
+file: it keeps using `SERVER_NAME`, `SERVER_ADDRESS`, `SERVER_PORT` and
+`PVP_TYPE`.
 
 The id of a character must not repeat in another world: the website finds a
 character of the account by it. The game server gives each additional world its own
 range of ids when it creates the world, so there is nothing to do for this.
 
 The database user of the website needs the same permissions in the database of
-every world. An invalid file stops the website with the reason.
+every world. In the main one it also needs `INSERT` and `UPDATE` in
+`server_config`, where the website keeps the locks that stop two worlds from
+taking the same name. An invalid file stops the website with the reason.
 
 ## What changes on the pages
 
@@ -57,7 +59,9 @@ every world. An invalid file stops the website with the reason.
   of every world. A character is created in the world chosen on the page.
 - A character or a guild created on the website has a name that no other world
   uses. Rename the ones that already repeat, or the page of that name shows the
-  one of the main world.
+  one of the main world. The game server itself gives each new world a copy of the
+  gods of the main one, with the same names. The actions of the account page
+  change the character of the world that the page shows beside it.
 - News, polls, shop, support, the library and the boosted creatures belong to the
   main world, and so does the short ranking beside the pages. The author of a
   news article is a character of the main world.

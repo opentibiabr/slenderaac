@@ -42,12 +42,12 @@ are stored in `slender_achievement_showcase`, created by the normal application
 migrations; saving never changes native points or unlock records. A missing
 catalog disables editing until the server-library snapshot is available.
 
-`/worlds` lists the configured game world and opens its local details with
-`?world=<name>`. It uses the application's database for online players and the
+`/worlds` lists the configured game worlds and opens their local details with
+`?world=<name>`. It uses the database of each world for online players and the
 native `server_config.players_record` value. The detail page includes status,
 available world settings, sortable players, letter anchors and character search.
-Unknown world selections return 404. The application currently has one database
-and one configured world; it does not aggregate unrelated servers.
+Unknown world selections return 404. [Several worlds](worlds.md) explains how to
+configure more than one; it does not aggregate unrelated servers.
 Vocations sort by their displayed names, with higher-level players first inside
 each group. Sorting toggles the direction across column changes; older combined
 `order=name_desc` links remain valid. Other player-list routes keep their
@@ -64,7 +64,8 @@ queried or included in page responses.
 
 House map IDs, client artwork IDs, guildhall classification, entrance coordinates
 and bed capacity come from the selected map's definitions. Existing database rows
-absent from that map are excluded without deleting or changing them. Bed capacity
+absent from that map are excluded without deleting or changing them, except in an
+additional world, which can have another map. Bed capacity
 is distinct from the number of beds currently installed. Optional operator-supplied
 150x150 illustrations use the external asset key `house-<clientId>`.
 
@@ -209,7 +210,7 @@ limit means unlimited; missing or malformed historical records are shown as
 unrecorded. No creation date, record timestamp, third-party protection status or
 world-quest result is inferred. Online lists and counters share the same public
 player filter, excluding deleted characters and staff. Connection status probes
-only `SERVER_ADDRESS`/`SERVER_PORT` and finishes within 1.5 seconds; database
+only the configured address of each world and finishes within 1.5 seconds; database
 failures remain errors rather than appearing as an empty server.
 
 The optional external theme pack supplies `headlineSpells` and

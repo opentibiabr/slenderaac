@@ -10,17 +10,19 @@ import { findInWorlds } from '$lib/server/worlds';
 
 import type { Actions, PageServerLoad } from './$types';
 
-export const load = (async ({ locals, params }) => {
+export const load = (async ({ locals, params, url }) => {
 	requireLogin(locals);
 	const characterName = params.name;
 	invariant(characterName, 'Missing character name');
 
 	const accountId = locals.session.accountId;
-	const found = await findInWorlds((database) =>
-		database.players.findFirst({
-			where: { name: characterName, account_id: accountId, deletion: 0 },
-			select: { name: true, pronoun: true, settings: true },
-		}),
+	const found = await findInWorlds(
+		(database) =>
+			database.players.findFirst({
+				where: { name: characterName, account_id: accountId, deletion: 0 },
+				select: { name: true, pronoun: true, settings: true },
+			}),
+		url.searchParams.get('world'),
 	);
 	if (!found) throw error(404, 'Character not found');
 	const player = found.value;
@@ -41,7 +43,7 @@ export const load = (async ({ locals, params }) => {
 
 export const actions = {
 	default: async (event) => {
-		const { request, locals, params } = event;
+		const { request, locals, params, url } = event;
 		requireLogin(locals);
 
 		const characterName = params.name;
@@ -70,11 +72,13 @@ export const actions = {
 			comment,
 		};
 		const accountId = locals.session.accountId;
-		const found = await findInWorlds((database) =>
-			database.players.findFirst({
-				where: { name: characterName, account_id: accountId, deletion: 0 },
-				select: { id: true },
-			}),
+		const found = await findInWorlds(
+			(database) =>
+				database.players.findFirst({
+					where: { name: characterName, account_id: accountId, deletion: 0 },
+					select: { id: true },
+				}),
+			url.searchParams.get('world'),
 		);
 		if (!found)
 			return fail(404, { errors: { global: ['Character not found'] } });

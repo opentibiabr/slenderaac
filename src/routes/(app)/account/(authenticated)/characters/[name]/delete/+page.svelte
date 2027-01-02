@@ -24,7 +24,11 @@
 		{/if}
 
 		<h4 class="h4">
-			{$_('delete-confirmation-description', { values: { name: data.name } })}
+			{$_('delete-confirmation-description', {
+				values: {
+					name: data.world ? `${data.name} (${data.world})` : data.name,
+				},
+			})}
 		</h4>
 		<div class="w-full">
 			<TextField

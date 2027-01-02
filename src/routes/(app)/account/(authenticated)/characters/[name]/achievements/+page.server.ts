@@ -18,23 +18,25 @@ import type { Actions, PageServerLoad } from './$types';
 export const load = (async ({ locals, params, url }) => {
 	requireLogin(locals, '', layoutLoginHref(url));
 	const accountId = locals.session.accountId;
-	const found = await findInWorlds((database) =>
-		database.players.findFirst({
-			where: {
-				name: params.name,
-				account_id: accountId,
-				deletion: 0,
-			},
-			select: {
-				id: true,
-				name: true,
-				achievement_showcase: {
-					select: { achievement_id: true },
-					orderBy: { position: 'asc' },
-					take: MAX_SHOWCASE_ACHIEVEMENTS,
+	const found = await findInWorlds(
+		(database) =>
+			database.players.findFirst({
+				where: {
+					name: params.name,
+					account_id: accountId,
+					deletion: 0,
 				},
-			},
-		}),
+				select: {
+					id: true,
+					name: true,
+					achievement_showcase: {
+						select: { achievement_id: true },
+						orderBy: { position: 'asc' },
+						take: MAX_SHOWCASE_ACHIEVEMENTS,
+					},
+				},
+			}),
+		url.searchParams.get('world'),
 	);
 	if (!found) throw error(404, 'Character not found');
 	const { value: player, world } = found;
@@ -70,11 +72,13 @@ export const actions = {
 				message: 'Achievement details are unavailable. Please try again later.',
 			});
 		const accountId = locals.session.accountId;
-		const found = await findInWorlds((database) =>
-			database.players.findFirst({
-				where: { name: params.name, account_id: accountId, deletion: 0 },
-				select: { id: true },
-			}),
+		const found = await findInWorlds(
+			(database) =>
+				database.players.findFirst({
+					where: { name: params.name, account_id: accountId, deletion: 0 },
+					select: { id: true },
+				}),
+			url.searchParams.get('world'),
 		);
 		if (!found) return fail(404, { message: 'Character not found.' });
 		try {

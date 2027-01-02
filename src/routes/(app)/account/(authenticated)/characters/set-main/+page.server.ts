@@ -20,13 +20,16 @@ export const actions = {
 		const characterName = data.get('name');
 		invariant(characterName, 'Missing required fields');
 		invariant(typeof characterName === 'string', 'Name must be a string');
+		const world = data.get('world');
 
 		const accountId = locals.session.accountId;
 		const saved = await withAccountLock(accountId, async () => {
-			const found = await findInWorlds((database) =>
-				database.players.findFirst({
-					where: { name: characterName, account_id: accountId, deletion: 0 },
-				}),
+			const found = await findInWorlds(
+				(database) =>
+					database.players.findFirst({
+						where: { name: characterName, account_id: accountId, deletion: 0 },
+					}),
+				typeof world === 'string' ? world : null,
 			);
 			if (!found) return false;
 			await setMainCharacter(

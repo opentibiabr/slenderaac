@@ -7,17 +7,25 @@ import { errorCode, log } from '$lib/server/logging';
 import { prisma } from '$lib/server/prisma';
 import { requireLogin } from '$lib/server/session';
 import { comparePassword } from '$lib/server/utils';
-import { findInWorlds, withAccountLock } from '$lib/server/worlds';
+import {
+	findInWorlds,
+	hasSeveralWorlds,
+	withAccountLock,
+	worldByName,
+} from '$lib/server/worlds';
 
 import type { Actions, PageServerLoad } from './$types';
 
-export const load = (({ params }) => {
+export const load = (async ({ params, url }) => {
 	const name = params.name;
 	if (!name) {
 		throw redirect(302, '/account');
 	}
+	const world = url.searchParams.get('world');
 	return {
 		name,
+		world:
+			world && hasSeveralWorlds ? (await worldByName(world))?.name : undefined,
 	};
 }) satisfies PageServerLoad;
 
@@ -32,9 +40,10 @@ export const actions = {
 		invariant(characterName, 'Missing required fields');
 
 		const accountId = locals.session.accountId;
+		const world = url.searchParams.get('world');
 		const undelete = url.searchParams.get('cancel');
 		if (undelete === 'true') {
-			const found = await findCharacter(accountId, characterName);
+			const found = await findCharacter(accountId, characterName, world);
 			await found?.world.database.players.update({
 				where: { id: found.value.id },
 				data: { deletion: 0 },
@@ -67,7 +76,7 @@ export const actions = {
 
 		// With the change of the main character, so both choose from the same state.
 		const scheduled = await withAccountLock(accountId, () =>
-			scheduleDeletion(accountId, characterName),
+			scheduleDeletion(accountId, characterName, world),
 		);
 		if (!scheduled) {
 			return fail(400, {
@@ -88,9 +97,11 @@ export const actions = {
 	},
 } satisfies Actions;
 
-function findCharacter(accountId: number, name: string) {
-	return findInWorlds((database) =>
-		database.players.findFirst({ where: { name, account_id: accountId } }),
+function findCharacter(accountId: number, name: string, world: string | null) {
+	return findInWorlds(
+		(database) =>
+			database.players.findFirst({ where: { name, account_id: accountId } }),
+		world,
 	);
 }
 
@@ -122,8 +133,9 @@ async function findNextMain(accountId: number, deletedId: number) {
 async function scheduleDeletion(
 	accountId: number,
 	name: string,
+	worldName: string | null,
 ): Promise<boolean> {
-	const found = await findCharacter(accountId, name);
+	const found = await findCharacter(accountId, name, worldName);
 	if (!found) return false;
 	const { value: character, world } = found;
 

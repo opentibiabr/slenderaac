@@ -21,6 +21,11 @@
 	// Two can remain when a world did not answer to a change: choosing one repairs it.
 	$: severalMain =
 		characters.filter(({ isMain, deletion }) => isMain && !deletion).length > 1;
+	// With the world, because a god has the same name in every one.
+	function actionHref({ name, world }: AccountCharacter, action: string) {
+		const query = world ? `?world=${encodeURIComponent(world)}` : '';
+		return `/account/characters/${encodeURIComponent(name)}/${action}${query}`;
+	}
 	let selectedCharacterId: number | undefined;
 	$: if (
 		!characters.some((character) => character.id === selectedCharacterId)
@@ -122,24 +127,30 @@
 													type="hidden"
 													name="name"
 													value={character.name} />
+												{#if character.world}
+													<input
+														type="hidden"
+														name="world"
+														value={character.world} />
+												{/if}
 												<button class="anchor" type="submit">
 													{$_('set-as-main')}
 												</button>
 											</form>
 										{/if}
 										<a
-											href={`/account/characters/${encodeURIComponent(character.name)}/edit`}
+											href={actionHref(character, 'edit')}
 											class="anchor"
 											data-sveltekit-noscroll={!classic || undefined}>
 											{$_('edit')}
 										</a>
 										<a
-											href={`/account/characters/${encodeURIComponent(character.name)}/achievements`}
+											href={actionHref(character, 'achievements')}
 											class="anchor"
 											data-sveltekit-noscroll={!classic || undefined}
 											>Achievements</a>
 										<a
-											href={`/account/characters/${encodeURIComponent(character.name)}/delete`}
+											href={actionHref(character, 'delete')}
 											class="anchor"
 											data-sveltekit-noscroll={!classic || undefined}>
 											{$_('delete')}
@@ -158,7 +169,7 @@
 										</span>
 										<form
 											class="flex"
-											action={`/account/characters/${encodeURIComponent(character.name)}/delete?cancel=true`}
+											action={`${actionHref(character, 'delete')}${character.world ? '&' : '?'}cancel=true`}
 											method="POST">
 											(<button class="anchor" type="submit"
 												>{$_('undelete')}</button

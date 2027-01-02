@@ -130,12 +130,20 @@ function logUnavailable(world: World, cause: unknown) {
  * Looks for something that only one world has, such as a character or a guild:
  * their names do not repeat between worlds. When nothing is found and a world
  * did not answer, this fails, because the answer is not known.
+ * `only` is the name of the one world to look in: the game server gives each
+ * world a copy of the gods of the main one, so their names do repeat.
  */
 export async function findInWorlds<T>(
 	find: (database: PrismaClient, world: World) => Promise<T | null>,
+	only?: string | null,
 ): Promise<{ world: World; value: T } | null> {
+	let worlds = await gameWorlds();
+	if (only && hasSeveralWorlds) {
+		const world = await worldByName(only);
+		worlds = world ? [world] : [];
+	}
 	let failure: { cause: unknown } | undefined;
-	for (const world of await gameWorlds()) {
+	for (const world of worlds) {
 		try {
 			const value = await find(world.database, world);
 			if (value !== null) return { world, value };
